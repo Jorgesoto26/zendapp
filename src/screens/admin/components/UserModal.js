@@ -38,8 +38,6 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
   const { t } = useTranslation();
   const isEditing = !!editingUser;
 
-  const [nombre, setNombre] = useState('');
-  const [apellido, setApellido] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rol, setRol] = useState('vendedor');
@@ -107,8 +105,6 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
 
   useEffect(() => {
     if (editingUser) {
-      setNombre(editingUser.nombre || '');
-      setApellido(editingUser.apellido || '');
       setEmail(editingUser.email || '');
       setPassword('');
       setRol(editingUser.rol || 'vendedor');
@@ -130,8 +126,6 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
       setPermiteModificarPagos(!!editingUser.permite_modificar_pagos);
       setSaldoInicialCaja('');
     } else {
-      setNombre('');
-      setApellido('');
       setEmail('');
       setPassword('');
       setRol('vendedor');
@@ -327,30 +321,34 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
   const divisionLabelName = countryId === 'CL' ? 'Región' : countryId === 'MX' ? 'Estado' : 'Departamento';
 
   const handleSave = async () => {
-    if (!nombre.trim()) {
-      appAlert('Dato requerido', 'El nombre es obligatorio');
+    const cleanEmail = email.trim();
+    const cleanPin = password.trim();
+
+    if (!isEditing && (!cleanEmail || !cleanPin)) {
+      appAlert('Datos requeridos', 'El correo/usuario y el PIN de 5 dígitos son obligatorios para crear un usuario');
       return;
     }
-    if (!isEditing && (!email.trim() || !password.trim())) {
-      appAlert('Datos requeridos', 'El correo y la contraseña son obligatorios para crear un usuario');
+    if (!isEditing && !/^\d{5}$/.test(cleanPin)) {
+      appAlert('PIN inválido', 'El PIN de acceso debe tener exactamente 5 dígitos numéricos');
       return;
     }
-    if (!isEditing && password.trim().length < 6) {
-      appAlert('Contraseña corta', 'La contraseña debe tener al menos 6 caracteres');
+    if (isEditing && cleanPin.length > 0 && !/^\d{5}$/.test(cleanPin)) {
+      appAlert('PIN inválido', 'El nuevo PIN debe tener exactamente 5 dígitos numéricos');
       return;
     }
-    if (isEditing && password.trim().length > 0 && password.trim().length < 6) {
-      appAlert('Contraseña corta', 'La nueva contraseña debe tener al menos 6 caracteres');
-      return;
-    }
+
+    const derivedNombre = isEditing && editingUser?.nombre
+      ? editingUser.nombre
+      : (cleanEmail.split('@')[0] || cleanEmail);
+    const derivedApellido = isEditing && editingUser?.apellido ? editingUser.apellido : '';
 
     setLoading(true);
     try {
       await onSave({
-        nombre: nombre.trim(),
-        apellido: apellido.trim(),
-        email: email.trim(),
-        password: password.trim(),
+        nombre: derivedNombre,
+        apellido: derivedApellido,
+        email: cleanEmail,
+        password: cleanPin || '',
         rol,
         country_id: countryId,
         administrative_division_id: divisionId || null,
@@ -521,29 +519,8 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
               </View>
             </View>
 
-            {/* 4. Datos Personales */}
-            <Text style={styles.sectionTitle}>3. Datos Generales</Text>
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Nombre *</Text>
-              <TextInput
-                style={styles.input}
-                value={nombre}
-                onChangeText={setNombre}
-                placeholder="Ej. Juan"
-                placeholderTextColor={apple.colors.tertiaryLabel}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Apellido</Text>
-              <TextInput
-                style={styles.input}
-                value={apellido}
-                onChangeText={setApellido}
-                placeholder="Ej. Pérez"
-                placeholderTextColor={apple.colors.tertiaryLabel}
-              />
-            </View>
+            {/* 4. Datos de Acceso */}
+            <Text style={styles.sectionTitle}>3. Datos de Acceso</Text>
 
             {!isEditing ? (
               <>
@@ -561,29 +538,42 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Contraseña *</Text>
+                  <Text style={styles.label}>PIN de Acceso (5 dígitos) *</Text>
                   <TextInput
                     style={styles.input}
                     value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    placeholder="Mínimo 6 caracteres"
+                    onChangeText={(val) => setPassword(val.replace(/[^0-9]/g, '').slice(0, 5))}
+                    keyboardType="numeric"
+                    maxLength={5}
+                    placeholder="Ej. 12345"
                     placeholderTextColor={apple.colors.tertiaryLabel}
                   />
                 </View>
               </>
             ) : (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Nueva Contraseña (opcional)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  placeholder="Dejar vacío para conservar actual"
-                  placeholderTextColor={apple.colors.tertiaryLabel}
-                />
-              </View>
+              <>
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Correo Electrónico o Usuario</Text>
+                  <TextInput
+                    style={[styles.input, { backgroundColor: '#F2F4F7', color: apple.colors.secondaryLabel }]}
+                    value={email}
+                    editable={false}
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Nuevo PIN de 5 dígitos (opcional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={password}
+                    onChangeText={(val) => setPassword(val.replace(/[^0-9]/g, '').slice(0, 5))}
+                    keyboardType="numeric"
+                    maxLength={5}
+                    placeholder="Dejar vacío para conservar actual"
+                    placeholderTextColor={apple.colors.tertiaryLabel}
+                  />
+                </View>
+              </>
             )}
 
             {!isEditing && rol === 'vendedor' && (
