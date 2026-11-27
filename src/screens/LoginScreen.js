@@ -431,7 +431,7 @@ export default function LoginScreen() {
                 style={styles.inputIcon}
               />
               <TextInput
-                placeholder="Crea una contraseña segura (mín. 6 caracteres)"
+                placeholder="Ingresa tu código de 5 dígitos"
                 placeholderTextColor={zendapp.colors.textPlaceholder}
                 value={regPassword}
                 onChangeText={setRegPassword}

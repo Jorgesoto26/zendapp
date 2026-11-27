@@ -24,9 +24,13 @@ import { appAlert } from './AppAlert';
 import {
   verifyPin,
   savePin,
+  clearPin,
   hasConfiguredPin,
   getInactivityTimeout,
   setInactivityTimeout,
+  getSavedUsername,
+  setSavedUsername,
+  pinToSupabasePassword,
 } from '../services/pinService';
 import CamouflageCalculator from './CamouflageCalculator';
 import { useAuth } from '../context/AuthContext';
@@ -44,16 +48,15 @@ const TIMEOUT_OPTIONS = [
 ];
 
 export default function PinLockScreen() {
-  const { session, profile, setAuthSession, signOut, unlockApp } = useAuth();
+  const { session, profile, setAuthSession, signOut, unlockApp, refreshPinStatus } = useAuth();
   const [pin, setPin] = useState('');
   const [showCalculator, setShowCalculator] = useState(false);
   const [secretModalVisible, setSecretModalVisible] = useState(false);
+  const [authenticating, setAuthenticating] = useState(false);
 
-  // Estados modal secreto
+  // Estados modal secreto (solo usuario y tiempo de inactividad)
+  const [savedUsername, setSavedUsernameState] = useState('');
   const [secretEmail, setSecretEmail] = useState('');
-  const [secretPassword, setSecretPassword] = useState('');
-  const [showSecretPassword, setShowSecretPassword] = useState(false);
-  const [newPin, setNewPin] = useState('');
   const [selectedTimeout, setSelectedTimeout] = useState(5);
   const [savingSecret, setSavingSecret] = useState(false);
 
@@ -113,8 +116,27 @@ export default function PinLockScreen() {
     (async () => {
       const t = await getInactivityTimeout();
       setSelectedTimeout(t);
+
+      let storedUser = await getSavedUsername();
+      if (!storedUser && session?.user?.email) {
+        storedUser = session.user.email;
+        await setSavedUsername(storedUser);
+      } else if (!storedUser) {
+        try {
+          const db = await getDbConnection();
+          const params = await getData(db, `SELECT valor FROM parametrizacion WHERE id = 3`);
+          if (params?.[0]?.valor) {
+            storedUser = params[0].valor;
+            await setSavedUsername(storedUser);
+          }
+        } catch {}
+      }
+      if (storedUser) {
+        setSavedUsernameState(storedUser);
+        setSecretEmail(storedUser);
+      }
     })();
-  }, []);
+  }, [session?.user?.email]);
 
   const triggerShake = useCallback(() => {
     Animated.sequence([
@@ -127,120 +149,141 @@ export default function PinLockScreen() {
 
   // Manejo de pulsación numérica
   const handlePressDigit = useCallback(async (digit) => {
-    if (pin.length >= 5) return;
+    if (authenticating || pin.length >= 5) return;
     const nextPin = pin + digit;
     setPin(nextPin);
 
     // Cuando se ingresan los 5 dígitos
     if (nextPin.length === 5) {
-      const isValid = await verifyPin(nextPin);
-      if (isValid) {
-        // Si ya hay sesión activa en contexto
-        if (session) {
-          unlockApp();
-          return;
-        }
+      const pinConfigured = await hasConfiguredPin();
 
-        // Si la sesión no estaba activa en memoria, intentar restaurarla
-        const sess = await ensureAuthenticatedSession();
-        if (sess) {
-          setAuthSession(sess);
-          unlockApp();
-          return;
-        }
-
-        // Si estamos sin conexión o falló sesión remota, restaurar perfil offline
-        try {
-          const db = await getDbConnection();
-          const params = await getData(db, `SELECT id, valor FROM parametrizacion WHERE id IN (3, 5, 7)`);
-          const pMap = {};
-          params?.forEach(p => { pMap[p.id] = p.valor; });
-          if (pMap[3]) {
-            const pStr = await AsyncStorage.getItem('cached_profile');
-            const cachedProf = pStr ? JSON.parse(pStr) : null;
-            const offlineUser = { id: pMap[5] || cachedProf?.id || 'offline_user', email: pMap[3] };
-            setAuthSession({ user: offlineUser }, cachedProf);
+      if (pinConfigured) {
+        const isValid = await verifyPin(nextPin);
+        if (isValid) {
+          if (session) {
             unlockApp();
             return;
           }
-        } catch (eOffline) {
-          console.log('Error restaurando offline en PinLockScreen:', eOffline);
+
+          setAuthenticating(true);
+          try {
+            const sess = await ensureAuthenticatedSession();
+            if (sess) {
+              setAuthSession(sess);
+              unlockApp();
+              return;
+            }
+
+            // Si estamos sin conexión o falló sesión remota, restaurar perfil offline
+            const db = await getDbConnection();
+            const params = await getData(db, `SELECT id, valor FROM parametrizacion WHERE id IN (3, 5, 7)`);
+            const pMap = {};
+            params?.forEach(p => { pMap[p.id] = p.valor; });
+            if (pMap[3]) {
+              const pStr = await AsyncStorage.getItem('cached_profile');
+              const cachedProf = pStr ? JSON.parse(pStr) : null;
+              const offlineUser = { id: pMap[5] || cachedProf?.id || 'offline_user', email: pMap[3] };
+              setAuthSession({ user: offlineUser }, cachedProf);
+              unlockApp();
+              return;
+            }
+          } catch (eOffline) {
+            console.log('Error restaurando sesión en PinLockScreen:', eOffline);
+          } finally {
+            setAuthenticating(false);
+          }
         }
 
-        // Si no hay datos de usuario vinculados en absoluto, abrir modal secreto
-        setSecretModalVisible(true);
-      } else {
         // PIN INCORRECTO: Sacudir y activar MODO CALCULADORA (Camuflaje / Despiste)
         triggerShake();
         setTimeout(() => {
           setPin('');
           setShowCalculator(true);
         }, 300);
+        return;
       }
+
+      // Si aún no hay PIN local guardado (primer ingreso o cambio de usuario en modal secreto):
+      // Autenticamos con el usuario guardado + PIN de 5 dígitos
+      const targetEmail = (savedUsername || session?.user?.email || '').trim();
+      if (!targetEmail) {
+        triggerShake();
+        setTimeout(() => {
+          setPin('');
+          setShowCalculator(true);
+        }, 300);
+        return;
+      }
+
+      setAuthenticating(true);
+      try {
+        const db = await getDbConnection();
+        const res = await AuthService(db, targetEmail, nextPin);
+        if (res.success && res.session) {
+          await savePin(nextPin);
+          await refreshPinStatus();
+          setAuthSession(res.session, res.profile);
+          unlockApp();
+          return;
+        }
+      } catch (eAuth) {
+        console.log('Error autenticando con usuario + PIN:', eAuth);
+      } finally {
+        setAuthenticating(false);
+      }
+
+      // Credenciales/PIN inválidos -> Camuflaje Calculadora
+      triggerShake();
+      setTimeout(() => {
+        setPin('');
+        setShowCalculator(true);
+      }, 300);
     }
-  }, [pin, session, unlockApp, setAuthSession, triggerShake]);
+  }, [pin, authenticating, session, savedUsername, unlockApp, setAuthSession, refreshPinStatus, triggerShake]);
 
   const handleBackspace = useCallback(() => {
+    if (authenticating) return;
     setPin((prev) => (prev.length > 0 ? prev.slice(0, -1) : ''));
-  }, []);
+  }, [authenticating]);
 
   const handleClear = useCallback(() => {
+    if (authenticating) return;
     setPin('');
-  }, []);
+  }, [authenticating]);
 
-  // Apertura del modal secreto (toque sostenido de 2 segundos en la versión)
+  // Apertura del modal secreto (toque sostenido en la versión)
   const handleSecretLongPress = useCallback(() => {
     panY.setValue(0);
-    if (session?.user?.email) {
-      setSecretEmail(session.user.email);
-    }
+    setSecretEmail(savedUsername || session?.user?.email || '');
     setSecretModalVisible(true);
-  }, [session, panY]);
+  }, [savedUsername, session, panY]);
 
-  // Guardado de configuración en el modal secreto
+  // Guardado de configuración en el modal secreto (solo usuario y tiempo de inactividad)
   const handleSaveSecretConfig = async () => {
     setSavingSecret(true);
     try {
-      let authUser = session?.user;
+      const cleanEmail = secretEmail.trim().toLowerCase();
+      const prevEmail = (savedUsername || '').trim().toLowerCase();
 
-      // 1. Si se ingresó correo y contraseña, autenticar con AuthService
-      if (secretEmail.trim() && secretPassword.trim()) {
-        const db = await getDbConnection();
-        const res = await AuthService(db, secretEmail.trim(), secretPassword.trim());
-        if (!res.success) {
-          appAlert('Error de autenticación', res.message || 'Credenciales inválidas');
-          setSavingSecret(false);
-          return;
-        }
-        if (res.session) {
-          authUser = res.session.user;
-          setAuthSession(res.session, res.profile);
-        }
-      }
-
-      // 2. Si se ingresó nuevo PIN, validar y guardar
-      if (newPin.trim()) {
-        if (newPin.trim().length !== 5 || isNaN(Number(newPin.trim()))) {
-          appAlert('PIN inválido', 'El PIN de seguridad debe contener exactamente 5 dígitos numéricos.');
-          setSavingSecret(false);
-          return;
-        }
-        await savePin(newPin.trim());
-      }
-
-      // 3. Guardar timeout de inactividad
       await setInactivityTimeout(selectedTimeout);
 
-      setSecretModalVisible(false);
-      setSecretPassword('');
-      setNewPin('');
-      appAlert('Configuración guardada', 'Parámetros de acceso y seguridad actualizados correctamente.');
+      if (cleanEmail) {
+        await setSavedUsername(cleanEmail);
+        setSavedUsernameState(cleanEmail);
 
-      // Si tenemos usuario y PIN configurado, desbloquear directamente
-      const hasPinNow = await hasConfiguredPin();
-      if (hasPinNow && (session || authUser)) {
-        unlockApp();
+        if (cleanEmail !== prevEmail) {
+          await clearPin();
+          await refreshPinStatus();
+        }
       }
+
+      dismissModal();
+      appAlert(
+        'Configuración guardada',
+        cleanEmail
+          ? 'Usuario y tiempo de inactividad guardados. Digita tu PIN de 5 dígitos para ingresar.'
+          : 'Tiempo de inactividad actualizado correctamente.'
+      );
     } catch (e) {
       appAlert('Error', e.message || 'No fue posible guardar la configuración');
     } finally {
@@ -259,6 +302,9 @@ export default function PinLockScreen() {
           style: 'destructive',
           onPress: async () => {
             setSecretModalVisible(false);
+            await setSavedUsername('');
+            setSavedUsernameState('');
+            setSecretEmail('');
             await signOut();
           },
         },
@@ -301,9 +347,13 @@ export default function PinLockScreen() {
           <Text style={styles.promptSubtitle}>
             {profile?.nombre
               ? `Hola, ${profile.nombre}`
-              : 'Introduce tu PIN de acceso'}
+              : savedUsername
+                ? savedUsername
+                : 'Introduce tu PIN de acceso'}
           </Text>
-          <Text style={styles.pinHint}>Código de 5 dígitos para desbloquear</Text>
+          <Text style={styles.pinHint}>
+            {authenticating ? 'Verificando acceso...' : 'Código de 5 dígitos para desbloquear'}
+          </Text>
         </View>
 
         {/* Indicador de 5 Dígitos */}
@@ -313,18 +363,22 @@ export default function PinLockScreen() {
             { transform: [{ translateX: shakeAnim }] },
           ]}
         >
-          {[0, 1, 2, 3, 4].map((idx) => {
-            const isFilled = pin.length > idx;
-            return (
-              <View
-                key={idx}
-                style={[
-                  styles.pinDot,
-                  isFilled && styles.pinDotFilled,
-                ]}
-              />
-            );
-          })}
+          {authenticating ? (
+            <ActivityIndicator size="small" color={zendapp.colors.primary} />
+          ) : (
+            [0, 1, 2, 3, 4].map((idx) => {
+              const isFilled = pin.length > idx;
+              return (
+                <View
+                  key={idx}
+                  style={[
+                    styles.pinDot,
+                    isFilled && styles.pinDotFilled,
+                  ]}
+                />
+              );
+            })
+          )}
         </Animated.View>
 
         {/* Teclado Numérico Ergonómico */}
@@ -452,12 +506,12 @@ export default function PinLockScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
-              {/* Sección Usuario Maestro */}
-              <Text style={styles.sectionLabel}>Credenciales de Usuario</Text>
+              {/* Sección Usuario */}
+              <Text style={styles.sectionLabel}>Usuario de Acceso</Text>
 
-              <Text style={styles.fieldLabel}>Correo Electrónico</Text>
+              <Text style={styles.fieldLabel}>Correo Electrónico o Usuario</Text>
               <View style={styles.inputContainer}>
-                <Icon name="envelope" size={14} color="#98A2B3" style={{ marginRight: 10 }} />
+                <Icon name="user" size={14} color="#98A2B3" style={{ marginRight: 10 }} />
                 <TextInput
                   style={styles.textInput}
                   placeholder="ejemplo@zendapp.com"
@@ -466,49 +520,12 @@ export default function PinLockScreen() {
                   onChangeText={setSecretEmail}
                   keyboardType="email-address"
                   autoCapitalize="none"
-                />
-              </View>
-
-              <Text style={styles.fieldLabel}>Contraseña de Acceso</Text>
-              <View style={styles.inputContainer}>
-                <Icon name="lock" size={16} color="#98A2B3" style={{ marginRight: 10 }} />
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="Ingresa la contraseña para vincular"
-                  placeholderTextColor="#98A2B3"
-                  value={secretPassword}
-                  onChangeText={setSecretPassword}
-                  secureTextEntry={!showSecretPassword}
-                />
-                <TouchableOpacity onPress={() => setShowSecretPassword(!showSecretPassword)}>
-                  <Icon
-                    name={showSecretPassword ? 'eye' : 'eye-slash'}
-                    size={16}
-                    color="#98A2B3"
-                  />
-                </TouchableOpacity>
-              </View>
-
-              {/* Sección PIN de 5 dígitos */}
-              <Text style={[styles.sectionLabel, { marginTop: 16 }]}>
-                PIN de 5 Dígitos para Desbloqueo
-              </Text>
-              <Text style={styles.fieldLabel}>Nuevo PIN (5 dígitos)</Text>
-              <View style={styles.inputContainer}>
-                <Icon name="key" size={14} color="#98A2B3" style={{ marginRight: 10 }} />
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="Ej. 12345"
-                  placeholderTextColor="#98A2B3"
-                  value={newPin}
-                  onChangeText={(t) => setNewPin(t.replace(/[^0-9]/g, '').slice(0, 5))}
-                  keyboardType="numeric"
-                  maxLength={5}
+                  autoCorrect={false}
                 />
               </View>
 
               {/* Sección Tiempo de Inactividad */}
-              <Text style={[styles.sectionLabel, { marginTop: 16 }]}>
+              <Text style={[styles.sectionLabel, { marginTop: 18 }]}>
                 Tiempo de Inactividad para Bloqueo
               </Text>
               <Text style={styles.fieldLabel}>Bloquear tras segundo plano:</Text>

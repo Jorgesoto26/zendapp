@@ -2,9 +2,47 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const PIN_STORAGE_KEY = 'zendapp_security_pin';
+export const SAVED_USERNAME_KEY = 'zendapp_saved_username';
 export const INACTIVITY_TIMEOUT_KEY = 'zendapp_inactivity_timeout';
 export const LAST_BACKGROUND_TIME_KEY = 'zendapp_last_background_timestamp';
 export const DEFAULT_INACTIVITY_MINUTES = 5;
+
+/**
+ * Convierte un PIN de 5 dígitos en una contraseña válida para Supabase Auth (>= 6 caracteres)
+ */
+export function pinToSupabasePassword(pin) {
+  const clean = String(pin || '').replace(/[^0-9]/g, '');
+  return `zenda_pin_${clean}`;
+}
+
+/**
+ * Obtiene el correo/usuario guardado para inicio rápido con PIN
+ */
+export async function getSavedUsername() {
+  try {
+    const val = await AsyncStorage.getItem(SAVED_USERNAME_KEY);
+    return val ? val.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Guarda el correo/usuario para inicio rápido con PIN
+ */
+export async function setSavedUsername(username) {
+  try {
+    const clean = (username || '').trim();
+    if (clean) {
+      await AsyncStorage.setItem(SAVED_USERNAME_KEY, clean);
+    } else {
+      await AsyncStorage.removeItem(SAVED_USERNAME_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Hashing seguro y rápido para el PIN de 5 dígitos (sin dependencias nativas complejas)

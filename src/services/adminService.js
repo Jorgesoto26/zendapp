@@ -91,7 +91,7 @@ export const updateAdminUser = async (userId, userData) => {
     timezone,
   } = userData;
 
-  const hasNewPassword = Boolean(password && password.trim().length >= 6);
+  const hasNewPassword = Boolean(password && password.trim().length >= 5);
 
   // Construir parámetros base
   const rpcParams = {
