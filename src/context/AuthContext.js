@@ -274,6 +274,11 @@ export function AuthProvider({ children }) {
         if (mustLock) {
           setIsPinLocked(true);
         }
+        getBillingStatus()
+          .then((bStatus) => {
+            if (bStatus) setBillingStatus(bStatus);
+          })
+          .catch(() => {});
       }
     });
     return () => sub.remove();
@@ -281,6 +286,11 @@ export function AuthProvider({ children }) {
 
   const unlockApp = useCallback(() => {
     setIsPinLocked(false);
+    getBillingStatus()
+      .then((bStatus) => {
+        if (bStatus) setBillingStatus(bStatus);
+      })
+      .catch(() => {});
   }, []);
 
   const lockApp = useCallback(() => {

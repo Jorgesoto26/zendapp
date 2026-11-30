@@ -39,7 +39,7 @@ import { useTranslation } from '../../i18n';
 
 export default function AdminUsuarios() {
   const { t } = useTranslation();
-  const { userId, signOut, isReadOnly } = useAuth();
+  const { userId, signOut, isReadOnly, refreshBillingStatus } = useAuth();
   const [hierarchyStack, setHierarchyStack] = useState([{ id: userId, name: 'Mi Equipo' }]);
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
@@ -132,6 +132,7 @@ export default function AdminUsuarios() {
   const onRefresh = () => {
     setRefreshing(true);
     loadUsers();
+    refreshBillingStatus?.();
   };
 
   const handleCreate = () => {

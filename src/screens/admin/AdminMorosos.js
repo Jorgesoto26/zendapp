@@ -40,7 +40,7 @@ const formatDate = (isoStr) => {
 
 export default function AdminMorosos() {
   const navigation = useNavigation();
-  const { signOut, isReadOnly } = useAuth();
+  const { signOut, isReadOnly, refreshBillingStatus } = useAuth();
   const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [filtered, setFiltered] = useState([]);
@@ -84,6 +84,7 @@ export default function AdminMorosos() {
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
+    refreshBillingStatus?.();
   };
 
   const handleCastigar = (item) => {

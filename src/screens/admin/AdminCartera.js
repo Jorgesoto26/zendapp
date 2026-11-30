@@ -37,7 +37,7 @@ const formatMoney = (val, currencyCode = 'COP') => {
 export default function AdminCartera() {
   const { t } = useTranslation();
   const navigation = useNavigation();
-  const { userId, signOut } = useAuth();
+  const { userId, signOut, refreshBillingStatus } = useAuth();
   const [hierarchyStack, setHierarchyStack] = useState([{ id: userId, name: 'Mi Cartera' }]);
   const [summary, setSummary] = useState([]);
   const [search, setSearch] = useState('');
@@ -107,6 +107,7 @@ export default function AdminCartera() {
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
+    refreshBillingStatus?.();
   };
 
   const totalCreditos = summary.reduce((acc, curr) => acc + (parseInt(curr.total_creditos, 10) || 0), 0);
