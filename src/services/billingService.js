@@ -87,18 +87,31 @@ export const getBillingStatus = async () => {
             : Number(globalCfg.precio_por_ruta_defecto || 40000);
 
         const resolvedConfig = {
-          banco: orgConfig?.banco || globalCfg.banco || 'Bancolombia',
-          tipo_cuenta: orgConfig?.tipo_cuenta || globalCfg.tipo_cuenta || 'Ahorros',
-          numero_cuenta: orgConfig?.numero_cuenta || globalCfg.numero_cuenta || '123-456789-00',
-          titular_cuenta: orgConfig?.titular_cuenta || globalCfg.titular_cuenta || 'REACTIVA S.A.S',
-          nit_titular: orgConfig?.nit_titular || globalCfg.nit_titular || '901.XXX.XXX-X',
+          banco: orgConfig?.banco || globalCfg.banco || '',
+          tipo_cuenta: orgConfig?.tipo_cuenta || globalCfg.tipo_cuenta || '',
+          numero_cuenta: orgConfig?.numero_cuenta || globalCfg.numero_cuenta || '',
+          titular_cuenta: orgConfig?.titular_cuenta || globalCfg.titular_cuenta || '',
+          nit_titular: orgConfig?.nit_titular || globalCfg.nit_titular || '',
           precio_por_ruta: precioRuta,
           tiene_precio_especial: Boolean(orgConfig?.tiene_precio_especial),
           dia_facturacion: orgConfig?.dia_facturacion || globalCfg.dia_facturacion || 28,
           dias_alerta_previo: orgConfig?.dias_alerta_previo || globalCfg.dias_alerta_previo || 10,
-          dias_gracia_lectura: orgConfig?.dias_gracia_lectura || globalCfg.dias_gracia_lectura || 10,
+          dias_gracia_lectura: orgConfig?.dias_gracia_lectura || globalCfg.dias_gracia_lectura,
           dias_bloqueo_total: orgConfig?.dias_bloqueo_total || globalCfg.dias_bloqueo_total || 18,
         };
+
+        let bankAccounts = [];
+        try {
+          const { data: accountsList } = await supabase
+            .from('billing_bank_accounts')
+            .select('id, banco, tipo_cuenta, numero_cuenta, titular_cuenta, nit_titular, activo, orden')
+            .eq('activo', true)
+            .order('orden', { ascending: true })
+            .order('created_at', { ascending: true });
+          if (Array.isArray(accountsList)) {
+            bankAccounts = accountsList;
+          }
+        } catch {}
 
         const fallbackData = {
           organizacion_id: orgId,
@@ -115,6 +128,7 @@ export const getBillingStatus = async () => {
           dias_para_bloqueo: resolvedConfig.dias_bloqueo_total,
           num_rutas_activas: activeRoutesCount,
           total_estimado: activeRoutesCount * precioRuta,
+          cuentas_bancarias: bankAccounts,
           config: resolvedConfig,
           factura_actual: latestInvoice,
         };
@@ -195,13 +209,31 @@ export const getBillingConfig = async () => {
  * @param {string} [referencia] - Número de comprobante o aprobación bancaria
  * @param {string} [comprobanteUrl] - URL o ruta de comprobante en Storage
  */
-export const confirmBillingPayment = async (invoiceId, referencia = '', comprobanteUrl = null) => {
+export const confirmBillingPayment = async (
+  invoiceId,
+  referencia = '',
+  comprobanteUrl = null,
+  cuentaBancariaId = null
+) => {
   await ensureAuthenticatedSession();
-  const { data, error } = await supabase.rpc('billing_confirmar_pago', {
+  const rpcParams = {
     p_invoice_id: invoiceId,
     p_referencia: referencia ? String(referencia).trim() : null,
     p_comprobante_url: comprobanteUrl || null,
-  });
+  };
+  if (cuentaBancariaId) {
+    rpcParams.p_cuenta_bancaria_id = cuentaBancariaId;
+  }
+
+  let { data, error } = await supabase.rpc('billing_confirmar_pago', rpcParams);
+
+  // Fallback si la BD aún tiene la firma anterior de 3 parámetros
+  if (error && error.message && error.message.includes('billing_confirmar_pago') && cuentaBancariaId) {
+    delete rpcParams.p_cuenta_bancaria_id;
+    const retry = await supabase.rpc('billing_confirmar_pago', rpcParams);
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(error.message || 'Error al confirmar pago de suscripción');

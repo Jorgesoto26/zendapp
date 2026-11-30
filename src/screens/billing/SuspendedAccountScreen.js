@@ -30,6 +30,31 @@ export default function SuspendedAccountScreen() {
   const [evidence, setEvidence] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [showEvidenceViewer, setShowEvidenceViewer] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState(null);
+
+  const cuentasBancarias = React.useMemo(() => {
+    const list = Array.isArray(billingStatus?.cuentas_bancarias)
+      ? billingStatus.cuentas_bancarias.filter((c) => c && c.numero_cuenta)
+      : [];
+    if (list.length > 0) return list;
+    const cfg = billingStatus?.config || {};
+    if (cfg.banco && cfg.numero_cuenta) {
+      return [
+        {
+          id: 'default',
+          banco: cfg.banco,
+          tipo_cuenta: cfg.tipo_cuenta || 'Ahorros',
+          numero_cuenta: cfg.numero_cuenta,
+          titular_cuenta: cfg.titular_cuenta || '',
+          nit_titular: cfg.nit_titular || '',
+        },
+      ];
+    }
+    return [];
+  }, [billingStatus?.cuentas_bancarias, billingStatus?.config]);
+
+  const selectedAccount =
+    cuentasBancarias.find((c) => c.id === selectedAccountId) || cuentasBancarias[0] || null;
 
   const config = billingStatus?.config || {};
   const factura = billingStatus?.factura_actual;
@@ -89,7 +114,15 @@ export default function SuspendedAccountScreen() {
         comprobanteUrl = evidence.uri;
       }
 
-      await confirmBillingPayment(factura.id, 'Evidencia adjunta', comprobanteUrl);
+      const cuentaResumen = selectedAccount
+        ? `Transferencia a ${selectedAccount.banco} (${selectedAccount.numero_cuenta})`
+        : 'Evidencia adjunta';
+      await confirmBillingPayment(
+        factura.id,
+        cuentaResumen,
+        comprobanteUrl,
+        selectedAccount?.id || null
+      );
       appAlert(
         t('billing.voucher_sent'),
         t('billing.voucher_sent_msg')
@@ -142,23 +175,72 @@ export default function SuspendedAccountScreen() {
         {/* Datos Bancarios */}
         <View style={styles.bankCard}>
           <Text style={styles.bankTitle}>{t('billing.account_details')}</Text>
-          <Text style={styles.bankSub}>{t('billing.bank_account_co')}:</Text>
+          <Text style={styles.bankSub}>
+            {cuentasBancarias.length > 1
+              ? 'Selecciona la cuenta a la que deseas transferir:'
+              : `${t('billing.bank_account_co')}:`}
+          </Text>
 
-          <View style={styles.accountBox}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.bankName}>{config.banco || '—'} · {config.tipo_cuenta || '—'}</Text>
-              <Text style={styles.accountNum}>{config.numero_cuenta || '—'}</Text>
-              <Text style={styles.titularText}>{config.titular_cuenta || '—'} {config.nit_titular ? `(${config.nit_titular})` : ''}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.copyBtn}
-              onPress={() => handleCopyAccount(config.numero_cuenta)}
-              activeOpacity={0.7}
+          {cuentasBancarias.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingBottom: 10 }}
             >
-              <Icon name="copy" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
-              <Text style={styles.copyBtnText}>{t('billing.copy')}</Text>
-            </TouchableOpacity>
-          </View>
+              {cuentasBancarias.map((acc) => {
+                const isSelected = selectedAccount?.id === acc.id;
+                return (
+                  <TouchableOpacity
+                    key={acc.id}
+                    onPress={() => setSelectedAccountId(acc.id)}
+                    activeOpacity={0.75}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: 8,
+                      borderWidth: 1.5,
+                      borderColor: isSelected ? '#EE272D' : '#E4E7EC',
+                      backgroundColor: isSelected ? '#FEF2F2' : '#F8F9FA',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: isSelected ? '#EE272D' : '#1E1E1F',
+                      }}
+                    >
+                      {acc.banco}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#667085' }}>{acc.tipo_cuenta}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {selectedAccount ? (
+            <View style={styles.accountBox}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bankName}>
+                  {selectedAccount.banco || '—'} · {selectedAccount.tipo_cuenta || '—'}
+                </Text>
+                <Text style={styles.accountNum}>{selectedAccount.numero_cuenta || '—'}</Text>
+                <Text style={styles.titularText}>
+                  {selectedAccount.titular_cuenta || '—'}{' '}
+                  {selectedAccount.nit_titular ? `(${selectedAccount.nit_titular})` : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.copyBtn}
+                onPress={() => handleCopyAccount(selectedAccount.numero_cuenta)}
+                activeOpacity={0.7}
+              >
+                <Icon name="copy" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
+                <Text style={styles.copyBtnText}>{t('billing.copy')}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
 
         {/* Acciones de Pago */}

@@ -94,7 +94,7 @@ const MONTH_NAMES = [
 export default function AdminCajas() {
   const { t } = useTranslation();
   const navigation = useNavigation();
-  const { userId, signOut, isReadOnly } = useAuth();
+  const { userId, signOut, isReadOnly, refreshBillingStatus } = useAuth();
   const [hierarchyStack, setHierarchyStack] = useState([{ id: userId, name: 'Mis Cajas' }]);
   const [subAdmins, setSubAdmins] = useState([]);
 
@@ -203,6 +203,7 @@ export default function AdminCajas() {
   const onRefresh = () => {
     setRefreshing(true);
     loadData(true);
+    refreshBillingStatus?.();
   };
 
   const handlePressAbrirMasivo = async () => {
