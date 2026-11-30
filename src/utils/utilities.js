@@ -7,14 +7,14 @@ import { getDbConnection, getData } from '../database/db'
 export const versionGesper = 'Comercial';
 
 export function getAppVersion() {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const DeviceInfo = require('react-native-device-info');
-    const getVersion = DeviceInfo?.getVersion || DeviceInfo?.default?.getVersion;
-    return (getVersion ? getVersion() : null) || '1.0.6';
-  } catch (_e) {
-    return '1.0.6';
-  }
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const DeviceInfo = require('react-native-device-info');
+        const getVersion = DeviceInfo?.getVersion || DeviceInfo?.default?.getVersion;
+        return (getVersion ? getVersion() : null) || '1.0.11';
+    } catch (_e) {
+        return '1.0.11';
+    }
 }
 import NetInfo from "@react-native-community/netinfo";
 import _BackgroundTimer from "react-native-background-timer";
@@ -279,9 +279,9 @@ export const EvaluationDataSend = async () => {
     // Ejecutar todas las consultas en paralelo
     let countVentas = 0;
     try {
-      const v = await getData(db, `SELECT COUNT(*) as count FROM ventas_pendientes WHERE estado = 'pendiente'`);
-      countVentas = v?.[0]?.count || 0;
-    } catch {}
+        const v = await getData(db, `SELECT COUNT(*) as count FROM ventas_pendientes WHERE estado = 'pendiente'`);
+        countVentas = v?.[0]?.count || 0;
+    } catch { }
 
     const [
         movimientos,
@@ -600,18 +600,18 @@ const requestPermissions = async () => {
 };
 
 export const getAndIncrementConsecutivo = async (db) => {
-  let next = 1;
-  try {
-    const { getData } = require('../database/db');
-    const r = await getData(db, 'SELECT valor FROM consecutivoTramitado WHERE id = 1');
-    if (r && r.length > 0) {
-      next = parseInt(r[0].valor || 0, 10) + 1;
+    let next = 1;
+    try {
+        const { getData } = require('../database/db');
+        const r = await getData(db, 'SELECT valor FROM consecutivoTramitado WHERE id = 1');
+        if (r && r.length > 0) {
+            next = parseInt(r[0].valor || 0, 10) + 1;
+        }
+        await db.executeSql('INSERT OR REPLACE INTO consecutivoTramitado (id, valor) VALUES (1, ?)', [next]);
+    } catch {
+        next = 1;
     }
-    await db.executeSql('INSERT OR REPLACE INTO consecutivoTramitado (id, valor) VALUES (1, ?)', [next]);
-  } catch {
-    next = 1;
-  }
-  return next;
+    return next;
 };
 
 
@@ -620,9 +620,9 @@ export const getAndIncrementConsecutivo = async (db) => {
  * e idempotente de operaciones offline (pagos, movimientos, ventas).
  */
 export const generateUUID = () => {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        const r = (Math.random() * 16) | 0;
+        const v = c === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+    });
 };
