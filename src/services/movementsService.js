@@ -334,6 +334,40 @@ export async function updateCashMovement({ id, monto, cajaId, profile, motivo })
 /**
  * Consulta y reconciliación optimizada de movimientos (Offline-First, ultra rápida)
  */
+export async function getMovimientosCountsByTipo(cajaId = null) {
+  const empty = { todos: 0, ingreso: 0, retiro: 0, gasto: 0, venta: 0, pago: 0 };
+  try {
+    const db = await getDbConnection();
+    const cid = cajaId ? String(cajaId) : null;
+    const rows = await getData(
+      db,
+      `SELECT
+         COUNT(*) AS todos,
+         COALESCE(SUM(CASE WHEN tipo = 'ingreso' THEN 1 ELSE 0 END), 0) AS ingreso,
+         COALESCE(SUM(CASE WHEN tipo = 'retiro' THEN 1 ELSE 0 END), 0) AS retiro,
+         COALESCE(SUM(CASE WHEN tipo = 'gasto' OR (tipo = 'retiro' AND LOWER(COALESCE(descripcion, '')) LIKE '%gasto%') THEN 1 ELSE 0 END), 0) AS gasto,
+         COALESCE(SUM(CASE WHEN tipo = 'venta' THEN 1 ELSE 0 END), 0) AS venta,
+         COALESCE(SUM(CASE WHEN tipo = 'pago' THEN 1 ELSE 0 END), 0) AS pago
+       FROM movimientos
+       WHERE (? IS NULL OR idCaja = ? OR caja_id = ?)`,
+      [cid, cid, cid]
+    );
+    const r = rows?.[0];
+    if (!r) return empty;
+    return {
+      todos: Number(r.todos || 0),
+      ingreso: Number(r.ingreso || 0),
+      retiro: Number(r.retiro || 0),
+      gasto: Number(r.gasto || 0),
+      venta: Number(r.venta || 0),
+      pago: Number(r.pago || 0),
+    };
+  } catch (err) {
+    console.log('getMovimientosCountsByTipo error:', err);
+    return empty;
+  }
+}
+
 export async function listMovimientos({ cajaId, limit = 50, offset = 0, search = '', forceRemote = false }) {
   let targetCajaId = cajaId;
   const db = await getDbConnection();

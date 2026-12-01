@@ -164,6 +164,52 @@ async function getCajaActualLocal(db) {
   return null;
 }
 
+async function reconcileCajaMovementsIfNeeded(db, cajaId) {
+  if (!cajaId) return;
+  try {
+    const localRes = await getData(
+      db,
+      `SELECT COUNT(*) AS cnt FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado'`,
+      [String(cajaId), String(cajaId)]
+    );
+    const localCount = Number(localRes?.[0]?.cnt || 0);
+
+    const { count: remoteCount, error: countErr } = await supabase
+      .from('cash_movements')
+      .select('id', { count: 'exact', head: true })
+      .eq('caja_id', cajaId);
+
+    if (!countErr && remoteCount != null && localCount !== remoteCount) {
+      const { data: movements, error: movErr } = await supabase
+        .from('cash_movements')
+        .select('*')
+        .eq('caja_id', cajaId)
+        .order('fecha', { ascending: false });
+
+      if (!movErr && Array.isArray(movements)) {
+        const remoteIds = movements.map(m => String(m.id));
+        if (remoteIds.length > 0) {
+          const pl = remoteIds.map(() => '?').join(',');
+          await db.executeSql(
+            `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado' AND id NOT IN (${pl})`,
+            [String(cajaId), String(cajaId), ...remoteIds]
+          );
+        } else {
+          await db.executeSql(
+            `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado'`,
+            [String(cajaId), String(cajaId)]
+          );
+        }
+        for (const m of movements) {
+          await saveMovimientoLocal(db, m, cajaId, 'sincronizado');
+        }
+      }
+    }
+  } catch (e) {
+    console.log('reconcileCajaMovementsIfNeeded error:', e);
+  }
+}
+
 export async function getCajaActual() {
   const db = await getDbConnection();
 
@@ -217,6 +263,7 @@ export async function getCajaActual() {
             console.log('Error reconciliando movimientos de nueva caja en SQLite:', eClean);
           }
 
+          await reconcileCajaMovementsIfNeeded(db, jitData.caja.id);
           return await computeCajaSaldo(db, jitData.caja);
         } else if (jitData?.caja_cerrada_hoy) {
           try {
@@ -240,6 +287,7 @@ export async function getCajaActual() {
       if (!error) {
         if (data) {
           await saveCajaLocal(db, data, userId);
+          await reconcileCajaMovementsIfNeeded(db, data.id);
           return await computeCajaSaldo(db, data);
         } else {
           // Servidor confirma que no hay caja abierta
@@ -607,6 +655,21 @@ export async function cerrarCaja(cajaId, { validateRoute = false } = {}) {
   return { id: cajaId, estado: 'cerrada', saldo_final: saldoFinal, fecha_cierre: fechaCierre };
 }
 
+export async function getMovimientosCajaCount(cajaId) {
+  if (!cajaId) return 0;
+  try {
+    const db = await getDbConnection();
+    const rows = await getData(
+      db,
+      `SELECT COUNT(*) AS cnt FROM movimientos WHERE (idCaja = ? OR caja_id = ?)`,
+      [String(cajaId), String(cajaId)]
+    );
+    return Number(rows?.[0]?.cnt || 0);
+  } catch {
+    return 0;
+  }
+}
+
 export async function getMovimientosCaja(cajaId, limit = 50, offset = 0, forceRemote = false) {
   if (!cajaId) return [];
   const db = await getDbConnection();
@@ -641,23 +704,26 @@ export async function getMovimientosCaja(cajaId, limit = 50, offset = 0, forceRe
         .range(offset, offset + limit - 1);
 
       if (!error && Array.isArray(data)) {
-        // Reconciliar SQLite: eliminar movimientos sincronizados que no pertenezcan a esta caja en Supabase
-        try {
-          const remoteIds = data.map(m => String(m.id));
-          if (remoteIds.length > 0) {
-            const pl = remoteIds.map(() => '?').join(',');
-            await db.executeSql(
-              `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado' AND id NOT IN (${pl})`,
-              [String(cajaId), String(cajaId), ...remoteIds]
-            );
-          } else {
-            await db.executeSql(
-              `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado'`,
-              [String(cajaId), String(cajaId)]
-            );
+        // Reconciliar SQLite solo si obtuvimos la lista completa (offset 0 y menos filas que el límite);
+        // si hay paginación (data.length >= limit o offset > 0), no borrar movimientos de otras páginas.
+        if (offset === 0 && data.length < limit) {
+          try {
+            const remoteIds = data.map(m => String(m.id));
+            if (remoteIds.length > 0) {
+              const pl = remoteIds.map(() => '?').join(',');
+              await db.executeSql(
+                `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado' AND id NOT IN (${pl})`,
+                [String(cajaId), String(cajaId), ...remoteIds]
+              );
+            } else {
+              await db.executeSql(
+                `DELETE FROM movimientos WHERE (idCaja = ? OR caja_id = ?) AND estadoMovil = 'sincronizado'`,
+                [String(cajaId), String(cajaId)]
+              );
+            }
+          } catch (eRec) {
+            console.log('getMovimientosCaja reconciliacion SQLite error:', eRec);
           }
-        } catch (eRec) {
-          console.log('getMovimientosCaja reconciliacion SQLite error:', eRec);
         }
 
         for (const m of data) {

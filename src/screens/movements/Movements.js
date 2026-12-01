@@ -23,6 +23,7 @@ import {
   createCashMovement,
   updateCashMovement,
   listMovimientos,
+  getMovimientosCountsByTipo,
   getCurrentLocationOrNull,
   getMovementAudits,
   cancelInvoiceSale,
@@ -52,12 +53,16 @@ export default function MovementsScreen() {
   const { t } = useTranslation();
   const userCurrency = profile?.currency_code || 'COP';
 
+  const PAGE_SIZE = 20;
   const [caja, setCaja] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [search, setSearch] = useState('');
   const [filterTipo, setFilterTipo] = useState('todos');
+  const [countsByTipo, setCountsByTipo] = useState({ todos: 0, ingreso: 0, retiro: 0, gasto: 0, venta: 0, pago: 0 });
 
   // Modal Nuevo Movimiento
   const [modalVisible, setModalVisible] = useState(false);
@@ -103,12 +108,15 @@ export default function MovementsScreen() {
       setCaja(actual);
       const movs = await listMovimientos({
         cajaId: actual?.id || null,
-        limit: 50,
+        limit: PAGE_SIZE,
         offset: 0,
         search: search.trim(),
         forceRemote: isRefresh,
       });
       setItems(movs || []);
+      setHasMore((movs || []).length >= PAGE_SIZE);
+      const counts = await getMovimientosCountsByTipo(actual?.id || null);
+      setCountsByTipo(counts);
       hasLoadedOnce.current = true;
     } catch (e) {
       console.log('Movements load error:', e);
@@ -166,8 +174,9 @@ export default function MovementsScreen() {
   const handleSearch = async () => {
     try {
       setLoading(true);
-      const data = await listMovimientos({ cajaId: caja?.id || null, limit: 50, offset: 0, search });
+      const data = await listMovimientos({ cajaId: caja?.id || null, limit: PAGE_SIZE, offset: 0, search });
       setItems(data || []);
+      setHasMore((data || []).length >= PAGE_SIZE);
     } catch (e) {
       console.log('Movements search error:', e);
     } finally {
@@ -690,13 +699,15 @@ export default function MovementsScreen() {
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 10 }}>
-          {['todos', 'ingreso', 'retiro', 'gasto', 'venta', 'pago'].map(t => (
+          {['todos', 'ingreso', 'retiro', 'gasto', 'venta', 'pago'].map(tipoKey => (
             <TouchableOpacity
-              key={t}
-              onPress={() => setFilterTipo(t)}
-              style={[styles.chip, filterTipo === t && styles.chipActive]}
+              key={tipoKey}
+              onPress={() => setFilterTipo(tipoKey)}
+              style={[styles.chip, filterTipo === tipoKey && styles.chipActive]}
             >
-              <Text style={[styles.chipText, filterTipo === t && styles.chipTextActive]}>{t}</Text>
+              <Text style={[styles.chipText, filterTipo === tipoKey && styles.chipTextActive]}>
+                {tipoKey} ({countsByTipo[tipoKey] || 0})
+              </Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -709,6 +720,36 @@ export default function MovementsScreen() {
         renderItem={Row}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={apple.colors.blue} />
+        }
+        onEndReached={() => {
+          if (loadingMore || !hasMore || loading) return;
+          setLoadingMore(true);
+          listMovimientos({
+            cajaId: caja?.id || null,
+            limit: PAGE_SIZE,
+            offset: items.length,
+            search: search.trim(),
+            forceRemote: false,
+          })
+            .then((more) => {
+              const list = more || [];
+              setHasMore(list.length >= PAGE_SIZE);
+              if (list.length > 0) {
+                setItems((prev) => {
+                  const seen = new Set(prev.map((p) => String(p.id)));
+                  const next = list.filter((m) => !seen.has(String(m.id)));
+                  return next.length > 0 ? [...prev, ...next] : prev;
+                });
+              }
+            })
+            .catch((err) => console.log('Movements loadMore error:', err))
+            .finally(() => setLoadingMore(false));
+        }}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator size="small" color={apple.colors.blue} style={{ marginVertical: 16 }} />
+          ) : null
         }
         ListEmptyComponent={
           <View style={styles.empty}>

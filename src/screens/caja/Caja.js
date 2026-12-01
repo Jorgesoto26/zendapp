@@ -22,6 +22,7 @@ import {
   abrirCaja,
   cerrarCaja,
   getMovimientosCaja,
+  getMovimientosCajaCount,
   getHistorialCajas,
   getPendingSyncCount,
   registrarNoPagosMasivos,
@@ -48,6 +49,7 @@ export default function CajaScreen() {
   const userCurrency = profile?.currency_code || 'COP';
   const [caja, setCaja] = useState(null);
   const [movimientos, setMovimientos] = useState([]);
+  const [totalMovsRealCount, setTotalMovsRealCount] = useState(0);
   const [historial, setHistorial] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -91,8 +93,10 @@ export default function CajaScreen() {
     try {
       const actual = await getCajaActual();
       setCaja(actual);
-      const movs = actual ? await getMovimientosCaja(actual.id, 50, 0, isRefresh) : [];
+      const movs = actual ? await getMovimientosCaja(actual.id, 5, 0, isRefresh) : [];
       setMovimientos(movs || []);
+      const realCount = actual ? await getMovimientosCajaCount(actual.id) : 0;
+      setTotalMovsRealCount(realCount);
       const hist = (await getHistorialCajas(20, 0)) || [];
       setHistorial(hist);
       if (!actual && hist.length > 0) {
@@ -378,7 +382,7 @@ export default function CajaScreen() {
 
   // Mostrar solo los últimos 5 movimientos
   const displayedMovs = (movimientos || []).slice(0, 5);
-  const totalMovsCount = (movimientos || []).length;
+  const totalMovsCount = Math.max(totalMovsRealCount, (movimientos || []).length);
   const hasMoreThan5 = totalMovsCount > 5;
 
   return (
