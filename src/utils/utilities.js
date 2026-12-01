@@ -11,9 +11,9 @@ export function getAppVersion() {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const DeviceInfo = require('react-native-device-info');
         const getVersion = DeviceInfo?.getVersion || DeviceInfo?.default?.getVersion;
-        return (getVersion ? getVersion() : null) || '1.0.11';
+        return (getVersion ? getVersion() : null) || '1.0.12';
     } catch (_e) {
-        return '1.0.11';
+        return '1.0.12';
     }
 }
 import NetInfo from "@react-native-community/netinfo";
