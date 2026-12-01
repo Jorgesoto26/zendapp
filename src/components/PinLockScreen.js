@@ -37,7 +37,7 @@ import { useAuth } from '../context/AuthContext';
 import { AuthService } from '../services/services';
 import { getDbConnection, getData } from '../database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ensureAuthenticatedSession } from '../lib/supabase';
+import { supabase, ensureAuthenticatedSession } from '../lib/supabase';
 
 const TIMEOUT_OPTIONS = [
   { label: 'Inmediato', value: 0 },
@@ -160,7 +160,7 @@ export default function PinLockScreen() {
       if (pinConfigured) {
         const isValid = await verifyPin(nextPin);
         if (isValid) {
-          if (session) {
+          if (session?.access_token) {
             unlockApp();
             return;
           }
@@ -168,10 +168,26 @@ export default function PinLockScreen() {
           setAuthenticating(true);
           try {
             const sess = await ensureAuthenticatedSession();
-            if (sess) {
+            if (sess?.access_token) {
               setAuthSession(sess);
               unlockApp();
               return;
+            }
+
+            // Si el refresh token expiró o se limpió, intentar re-autenticar silenciosamente con usuario + PIN
+            const targetEmail = (savedUsername || session?.user?.email || '').trim();
+            if (targetEmail) {
+              try {
+                const { data: reAuthData, error: reAuthErr } = await supabase.auth.signInWithPassword({
+                  email: targetEmail.toLowerCase(),
+                  password: nextPin,
+                });
+                if (!reAuthErr && reAuthData?.session) {
+                  setAuthSession(reAuthData.session);
+                  unlockApp();
+                  return;
+                }
+              } catch {}
             }
 
             // Si estamos sin conexión o falló sesión remota, restaurar perfil offline

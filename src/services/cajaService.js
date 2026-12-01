@@ -390,9 +390,16 @@ export async function abrirCaja(saldoInicial = 0) {
     }
   }
 
+  const userCurrency = profile?.currency_code || 'COP';
   const { data, error } = await supabase
     .from('cajas')
-    .insert([{ usuario_id: userId, estado: 'abierta', saldo_inicial: saldoNum, saldo_final: saldoNum }])
+    .insert([{
+      usuario_id: userId,
+      estado: 'abierta',
+      saldo_inicial: saldoNum,
+      saldo_final: saldoNum,
+      currency_code: userCurrency,
+    }])
     .select()
     .single();
   if (error) throw error;

@@ -138,6 +138,7 @@ const CrearCliente = () => {
   const [showRenewModal, setShowRenewModal] = useState(false);
   const [paidClientsList, setPaidClientsList] = useState([]);
   const [searchRenewText, setSearchRenewText] = useState('');
+  const [activePortfolioWarning, setActivePortfolioWarning] = useState(null);
 
   useEffect(() => {
     Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -208,6 +209,43 @@ const CrearCliente = () => {
   // Validaciones en tiempo real
   const cleanTel = useMemo(() => (formData.telefono || '').replace(/\D/g, ''), [formData.telefono]);
   const cleanDoc = useMemo(() => (formData.documento || '').trim(), [formData.documento]);
+
+  useEffect(() => {
+    let active = true;
+    const checkDocPortfolio = async () => {
+      if (!cleanDoc || cleanDoc.length < 6) {
+        if (active) setActivePortfolioWarning(null);
+        return;
+      }
+      try {
+        const db = await getDbConnection();
+        const rows = await getData(
+          db,
+          `SELECT nombreUno, apellidoUno, saldo
+           FROM facturas
+           WHERE documento = ? AND saldo > 0 AND (estado IS NULL OR estado != 'cancel')`,
+          [cleanDoc]
+        );
+        if (!active) return;
+        if (rows && rows.length > 0) {
+          const totalSaldo = rows.reduce((sum, r) => sum + (Number(r.saldo) || 0), 0);
+          const first = rows[0];
+          const clientName = `${first.nombreUno || ''} ${first.apellidoUno || ''}`.trim() || 'Este cliente';
+          setActivePortfolioWarning({
+            count: rows.length,
+            totalSaldo,
+            clientName,
+          });
+        } else {
+          setActivePortfolioWarning(null);
+        }
+      } catch {
+        if (active) setActivePortfolioWarning(null);
+      }
+    };
+    checkDocPortfolio();
+    return () => { active = false; };
+  }, [cleanDoc]);
 
   const telError = useMemo(() => {
     if (!formData.telefono) return null;
@@ -283,7 +321,10 @@ const CrearCliente = () => {
     } else {
       proximoRecaudoDate.setDate(now.getDate() + 1);
     }
-    const proximoRecaudoStr = proximoRecaudoDate.toISOString().slice(0, 10);
+    const yProx = proximoRecaudoDate.getFullYear();
+    const mProx = String(proximoRecaudoDate.getMonth() + 1).padStart(2, '0');
+    const dProx = String(proximoRecaudoDate.getDate()).padStart(2, '0');
+    const proximoRecaudoStr = `${yProx}-${mProx}-${dProx}`;
 
     return {
       capital: montoNum,
@@ -393,6 +434,8 @@ const CrearCliente = () => {
     });
     setFotoDocumento(null);
     setPagoAdelantado(false);
+    setPeriodicidad('diario');
+    setActivePortfolioWarning(null);
   };
 
   const handleSubmit = async () => {
@@ -449,6 +492,48 @@ const CrearCliente = () => {
       return;
     }
 
+    // Verificar si el cliente ya tiene cartera activa con saldo > 0
+    try {
+      const dbCheck = await getDbConnection();
+      const activeRows = await getData(
+        dbCheck,
+        `SELECT nombreUno, apellidoUno, saldo
+         FROM facturas
+         WHERE documento = ? AND saldo > 0 AND (estado IS NULL OR estado != 'cancel')`,
+        [cleanDoc]
+      );
+      if (activeRows && activeRows.length > 0) {
+        const totalSaldoActivo = activeRows.reduce((sum, r) => sum + (Number(r.saldo) || 0), 0);
+        const existingName =
+          `${activeRows[0].nombreUno || ''} ${activeRows[0].apellidoUno || ''}`.trim() ||
+          `${formData.nombre || ''} ${formData.apellido || ''}`.trim() ||
+          'Este cliente';
+
+        appAlert(
+          'Cliente con cartera activa',
+          `${existingName} (Doc. ${cleanDoc}) ya tiene ${activeRows.length} crédito(s) activo(s) con un saldo pendiente total de ${FormatMoneyDecimales(totalSaldoActivo, userCurrency)}.\n\n¿Deseas crearle un nuevo crédito adicional?`,
+          [
+            {
+              text: 'Cancelar',
+              style: 'cancel',
+              onPress: () => handleClearRenewal(),
+            },
+            {
+              text: 'Sí, crear crédito',
+              onPress: () => executeSaleSave(montoNum),
+            },
+          ]
+        );
+        return;
+      }
+    } catch (errCheck) {
+      console.log('Error verificando cartera activa:', errCheck);
+    }
+
+    await executeSaleSave(montoNum);
+  };
+
+  const executeSaleSave = async (montoNum) => {
     setSaving(true);
     try {
       const cajaAbierta = await getCajaActual();
@@ -673,7 +758,7 @@ const CrearCliente = () => {
         await database.executeSql(
           `INSERT OR REPLACE INTO pagos (
             id, tipo, valor, horaDispositivo, idFactura, valorFactura, estadoMovil, nombre, secuencia_pago, idCaja, currency_code
-          ) VALUES (?, 'pago', ?, ?, ?, ?, 'sincronizado', ?, ?, ?, ?)`,
+          ) VALUES (?, 'pago_adelantado', ?, ?, ?, ?, 'sincronizado', ?, ?, ?, ?)`,
           [
             advPagoId,
             valorCuota,
@@ -912,6 +997,29 @@ const CrearCliente = () => {
                 error={docError}
                 editable={!previousInvoiceId}
               />
+
+              {activePortfolioWarning && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FFFBEB',
+                    borderWidth: 1,
+                    borderColor: '#FDE68A',
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    marginBottom: 10,
+                    gap: 8,
+                  }}
+                >
+                  <Icon name="exclamation-triangle" size={14} color="#D97706" />
+                  <Text style={{ flex: 1, fontSize: 12, color: '#92400E', fontWeight: '600', lineHeight: 16 }}>
+                    Cartera activa: {activePortfolioWarning.clientName} tiene {activePortfolioWarning.count} crédito(s) con saldo de{' '}
+                    {FormatMoneyDecimales(activePortfolioWarning.totalSaldo, userCurrency)}.
+                  </Text>
+                </View>
+              )}
 
               {/* Fotografía del Documento de Identidad (Requisito 7) */}
               <Text style={[styles.fieldLabel, { marginTop: 4 }]}>{t('create_sale.id_photo')}</Text>

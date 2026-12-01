@@ -389,6 +389,8 @@ const SendPay = async () => {
       db,
       `SELECT id, idFactura, valor, tipo, client_uuid, sync_id FROM pagos 
        WHERE (CAST(id AS INTEGER) < 0 OR id LIKE '-%') 
+         AND id NOT LIKE 'adv_%'
+         AND (tipo IS NULL OR tipo != 'pago_adelantado')
          AND estadoMovil = 'sincronizado'`
     );
     if (suspectPagos && suspectPagos.length > 0) {

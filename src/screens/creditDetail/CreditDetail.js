@@ -658,7 +658,7 @@ export default function CreditDetail({ route, navigation }) {
                 renderItem={({ item }) => (
                   <View style={styles.tr}>
                     <Text style={[styles.td, { flex: 1, color: '#1E1E1F' }]}>
-                      {item.payment_date ? new Date(item.payment_date).toLocaleDateString() : new Date(item.created_at || Date.now()).toLocaleDateString()}
+                      {formatLocalDate(item.payment_date || item.created_at)}
                     </Text>
                     <Text style={[styles.td, { flex: 1, textAlign: 'right', fontWeight: '700', color: '#10B981' }]}>
                       {FormatMoneyDecimales(item.amount, invoiceCurrency)}

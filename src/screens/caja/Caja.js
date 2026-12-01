@@ -353,7 +353,7 @@ export default function CajaScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.rowTitle}>
-            {item.tipo.toUpperCase()} · {isIngreso ? '+' : '-'}{FormatMoneyDecimales(item.monto != null ? item.monto : item.valor)}
+            {item.tipo.toUpperCase()} · {isIngreso ? '+' : '-'}{FormatMoneyDecimales(item.monto != null ? item.monto : item.valor, item.currency_code || caja?.currency_code || userCurrency)}
           </Text>
           <Text style={styles.rowSub} numberOfLines={1}>
             {cleanDesc} · {new Date(item.fecha || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -473,11 +473,11 @@ export default function CajaScreen() {
                 <View style={styles.saldoRow}>
                   <View style={styles.saldoBox}>
                     <Text style={styles.saldoLabel}>{t('caja.initial_label')}</Text>
-                    <Text style={styles.saldoVal}>{FormatMoneyDecimales(caja.saldo_inicial)}</Text>
+                    <Text style={styles.saldoVal}>{FormatMoneyDecimales(caja.saldo_inicial, caja?.currency_code || userCurrency)}</Text>
                   </View>
                   <View style={styles.saldoBox}>
                     <Text style={styles.saldoLabel}>{t('caja.final_calc_label')}</Text>
-                    <Text style={[styles.saldoVal, { color: apple.colors.blue }]}>{FormatMoneyDecimales(caja.saldo_final || 0)}</Text>
+                    <Text style={[styles.saldoVal, { color: apple.colors.blue }]}>{FormatMoneyDecimales(caja.saldo_final || 0, caja?.currency_code || userCurrency)}</Text>
                   </View>
                 </View>
                 <Text style={styles.cajaId}>ID {String(caja.id || '').slice(0, 8)}…</Text>
@@ -547,7 +547,7 @@ export default function CajaScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle}>
-                  {item.estado.toUpperCase()} · {FormatMoneyDecimales(item.saldo_inicial)} → {FormatMoneyDecimales(item.saldo_final)}
+                  {item.estado.toUpperCase()} · {FormatMoneyDecimales(item.saldo_inicial, item.currency_code || userCurrency)} → {FormatMoneyDecimales(item.saldo_final, item.currency_code || userCurrency)}
                 </Text>
                 <Text style={styles.rowSub}>
                   {new Date(item.fecha_apertura || item.fecha || Date.now()).toLocaleDateString()}{item.fecha_cierre ? ' · ' + new Date(item.fecha_cierre).toLocaleDateString() : ''}
@@ -619,7 +619,7 @@ export default function CajaScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.clientCheckName} numberOfLines={1}>{clientLabel}</Text>
                     <Text style={styles.clientCheckSub} numberOfLines={1}>
-                      Saldo: {FormatMoneyDecimales(item.saldo)} • Cuota: {FormatMoneyDecimales(item.amount)}
+                      Saldo: {FormatMoneyDecimales(item.saldo, item.currency_code || userCurrency)} • Cuota: {FormatMoneyDecimales(item.amount, item.currency_code || userCurrency)}
                     </Text>
                   </View>
                 </TouchableOpacity>

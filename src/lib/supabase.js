@@ -16,9 +16,12 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   },
 });
 
+let activeRefreshPromise = null;
+
 /**
  * Obtiene una sesión válida, renovando el token automáticamente si está expirado o próximo a expirar.
- * Evita fallos de "No autenticado" por sesiones desfasadas o timers dormidos en móvil.
+ * Evita fallos de "No autenticado" por sesiones desfasadas o timers dormidos en móvil,
+ * y usa un lock (single-flight) para evitar condiciones de carrera al rotar el refresh token.
  */
 export async function ensureAuthenticatedSession() {
   try {
@@ -27,24 +30,30 @@ export async function ensureAuthenticatedSession() {
       return null;
     }
 
-    const { data: { session }, error } = await supabase.auth.getSession();
+    const { data: { session } } = await supabase.auth.getSession();
     if (session) {
       const nowSec = Math.floor(Date.now() / 1000);
-      if (session.expires_at && session.expires_at < nowSec + 120) {
-        console.log('Token de sesión próximo a expirar o expirado, renovando con Supabase...');
-        const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
-        if (!refreshErr && refreshData?.session) {
-          return refreshData.session;
-        }
+      if (session.expires_at && session.expires_at >= nowSec + 120) {
+        return session;
       }
-      return session;
+      console.log('Token de sesión próximo a expirar o expirado, renovando con Supabase...');
     }
 
-    // Si getSession devuelve null, intentar recuperar/renovar desde el refresh token persistido
-    const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
-    if (!refreshErr && refreshData?.session) {
-      return refreshData.session;
+    if (!activeRefreshPromise) {
+      activeRefreshPromise = (async () => {
+        try {
+          const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+          if (!refreshErr && refreshData?.session) {
+            return refreshData.session;
+          }
+          return null;
+        } finally {
+          activeRefreshPromise = null;
+        }
+      })();
     }
+
+    return await activeRefreshPromise;
   } catch (err) {
     console.log('ensureAuthenticatedSession error:', err);
   }

@@ -25,6 +25,7 @@ import { SkeletonList, SkeletonPaymentCard } from '../../components/Skeleton';
 import { calculateCuotasAtrasadas, calculateSaldoVencido } from '../../utils/moraHelper';
 import UserHeaderBadge from '../../components/UserHeaderBadge';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
+import ReorderTramitadosModal from './components/ReorderTramitadosModal';
 import { useTranslation } from '../../i18n';
 
 const mapPaymentType = (id) => ({ 1: 'MENSUAL', 2: 'SEMANAL', 3: 'QUINCENAL' }[id] || '—');
@@ -81,6 +82,8 @@ const normalizeClient = (item, clientsByDoc = {}, latestPagoByFactura = {}, cuot
     num_cuotas: item.num_cuotas != null ? String(item.num_cuotas) : null,
     periodicidad: item.periodicidad || 'diario',
     pago_adelantado: Number(item.pago_adelantado) === 1,
+    alias: item.alias || '',
+    consecutivoTramitado: Number(item.consecutivoTramitado || 0),
     currency_code: item.currency_code || 'COP',
     nombreUno: item.nombreUno?.trim() || '',
     apellidoUno: item.apellidoUno?.trim() || '',
@@ -125,12 +128,15 @@ const loadClientsFromDB = async () => {
       latitud,
       longitud,
       valorInicial,
-      currency_code
+      currency_code,
+      alias,
+      consecutivoTramitado
      FROM facturas
      WHERE estadoMovil IS NOT NULL
        AND ((estadoMovil = 'pendiente' AND saldo > 0)
             OR estadoMovil = 'actualizado'
-            OR id IN (SELECT idFactura FROM pagos WHERE (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime'))))`,
+            OR id IN (SELECT idFactura FROM pagos WHERE (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime'))))
+     ORDER BY CASE WHEN consecutivoTramitado IS NULL OR consecutivoTramitado <= 0 THEN 999999999 ELSE consecutivoTramitado END ASC, rowid ASC`,
     [cajaId || '']
   );
   let clientsByDoc = {};
@@ -235,11 +241,34 @@ export default function Payments() {
   const [orgLogo, setOrgLogo] = useState(null);
   const [receiptModalVisible, setReceiptModalVisible] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState(null);
+  const [reorderModalVisible, setReorderModalVisible] = useState(false);
 
   const handleShowReceipt = useCallback((receipt) => {
     setActiveReceipt(receipt);
     setReceiptModalVisible(true);
   }, []);
+
+  const handleSaveReorder = useCallback(async (orderedItems) => {
+    if (!orderedItems || orderedItems.length === 0) return;
+    try {
+      const db = await getDbConnection();
+      for (let i = 0; i < orderedItems.length; i++) {
+        await db.executeSql(
+          `UPDATE facturas SET consecutivoTramitado = ? WHERE id = ?`,
+          [i + 1, String(orderedItems[i].id)]
+        );
+      }
+      await db.executeSql(
+        `INSERT OR REPLACE INTO consecutivoTramitado (id, valor) VALUES (1, ?)`,
+        [orderedItems.length]
+      );
+      await loadClients();
+      Toast.show({ text1: 'Orden de ruta guardado' });
+    } catch (e) {
+      console.log('Error guardando orden de ruta:', e);
+      Toast.show({ type: 'error', text1: 'No se pudo guardar el orden' });
+    }
+  }, [loadClients]);
 
   // Animación suave de transición de lista
   const listOpacity = useRef(new Animated.Value(1)).current;
@@ -575,6 +604,23 @@ export default function Payments() {
         onClose={() => setReceiptModalVisible(false)}
         receiptData={activeReceipt}
       />
+
+      {!showPending && filteredClients.some((c) => Number(c.saldo) > 0) && (
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => setReorderModalVisible(true)}
+          activeOpacity={0.85}
+        >
+          <Icon name="bars" size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+      )}
+
+      <ReorderTramitadosModal
+        visible={reorderModalVisible}
+        clients={filteredClients.filter((c) => Number(c.saldo) > 0)}
+        onClose={() => setReorderModalVisible(false)}
+        onSave={handleSaveReorder}
+      />
     </SafeAreaView>
   );
 }
@@ -672,4 +718,19 @@ const styles = StyleSheet.create({
   logoutCancelText: { fontWeight: '600', color: zendapp.colors.carbon },
   logoutConfirm: { flex: 1, height: 46, borderRadius: 10, backgroundColor: zendapp.colors.primary, alignItems: 'center', justifyContent: 'center' },
   logoutConfirmText: { fontWeight: '700', color: '#FFFFFF' },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: zendapp.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 6 },
+      android: { elevation: 6 },
+    }),
+  },
 });
