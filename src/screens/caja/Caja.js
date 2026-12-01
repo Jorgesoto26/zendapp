@@ -13,8 +13,10 @@ import {
   Alert,
   RefreshControl,
   SafeAreaView,
+  Share,
 } from 'react-native';
 import RNShare from 'react-native-share';
+import RNFS from 'react-native-fs';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import Modal from 'react-native-modal';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -165,16 +167,25 @@ export default function CajaScreen() {
         return;
       }
       const jsonStr = JSON.stringify(backup, null, 2);
-      const base64 = global.btoa
-        ? global.btoa(unescape(encodeURIComponent(jsonStr)))
-        : Buffer.from(jsonStr, 'utf8').toString('base64');
       const fileName = `respaldo_pendiente_${new Date().toISOString().slice(0, 10)}.json`;
-      await RNShare.open({
-        title: `Respaldo pendiente (${backup.total_pending})`,
-        filename: fileName,
-        url: `data:application/json;base64,${base64}`,
-        type: 'application/json',
-      });
+      const filePath = `${RNFS.CachesDirectoryPath}/${fileName}`;
+      await RNFS.writeFile(filePath, jsonStr, 'utf8');
+      try {
+        await RNShare.open({
+          title: `Respaldo pendiente (${backup.total_pending})`,
+          filename: fileName,
+          url: `file://${filePath}`,
+          type: 'application/json',
+          failOnCancel: false,
+        });
+      } catch (shareErr) {
+        if (shareErr?.message && !String(shareErr.message).toLowerCase().includes('cancel')) {
+          await Share.share({
+            title: `Respaldo pendiente (${backup.total_pending})`,
+            message: jsonStr,
+          });
+        }
+      }
     } catch (e) {
       console.log('Error exportando respaldo:', e);
       appAlert('Error', 'No se pudo generar el respaldo local.');
