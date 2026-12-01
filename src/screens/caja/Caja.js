@@ -14,6 +14,7 @@ import {
   RefreshControl,
   SafeAreaView,
 } from 'react-native';
+import RNShare from 'react-native-share';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import Modal from 'react-native-modal';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -25,6 +26,7 @@ import {
   getMovimientosCajaCount,
   getHistorialCajas,
   getPendingSyncCount,
+  exportPendingBackup,
   registrarNoPagosMasivos,
 } from '../../services/cajaService';
 import { useAuth } from '../../context/AuthContext';
@@ -155,53 +157,28 @@ export default function CajaScreen() {
   const onRefresh = () => { setRefreshing(true); load(true); };
 
   // Auditoría y protección del botón contra pérdidas destructivas de datos
-  const handleClearPending = async () => {
+  const handleExportBackup = async () => {
     try {
-      const pendingCount = await getPendingSyncCount();
-      if (pendingCount > 0) {
-        Alert.alert(
-          'Atención: Operaciones pendientes',
-          `Tienes ${pendingCount} registro(s) pendiente(s) de sincronizar con el servidor.\n\nSi se borran datos locales ahora, estas ventas o cobros se perderán de manera irreversible. Te recomendamos sincronizar primero.`,
-          [
-            { text: 'Cancelar', style: 'cancel' },
-            {
-              text: 'Sincronizar ahora',
-              onPress: () => {
-                SyncWithSupabase(true, () => load(true));
-              },
-            },
-            {
-              text: 'Depurar sincronizados',
-              style: 'destructive',
-              onPress: async () => {
-                await clearOnlyPendingSync();
-                appAlert('Completado', 'Registros sincronizados depurados.');
-                load(true);
-              },
-            },
-          ]
-        );
+      const backup = await exportPendingBackup();
+      if (!backup || backup.total_pending === 0) {
+        appAlert('Sin pendientes', 'No hay registros pendientes por respaldar. Todos tus datos están sincronizados.');
         return;
       }
+      const jsonStr = JSON.stringify(backup, null, 2);
+      const base64 = global.btoa
+        ? global.btoa(unescape(encodeURIComponent(jsonStr)))
+        : Buffer.from(jsonStr, 'utf8').toString('base64');
+      const fileName = `respaldo_pendiente_${new Date().toISOString().slice(0, 10)}.json`;
+      await RNShare.open({
+        title: `Respaldo pendiente (${backup.total_pending})`,
+        filename: fileName,
+        url: `data:application/json;base64,${base64}`,
+        type: 'application/json',
+      });
     } catch (e) {
-      console.log('Error evaluando pendientes para limpieza:', e);
+      console.log('Error exportando respaldo:', e);
+      appAlert('Error', 'No se pudo generar el respaldo local.');
     }
-
-    Alert.alert(
-      'Mantenimiento de base local',
-      'No tienes operaciones financieras pendientes por subir. ¿Deseas depurar la memoria temporal de registros ya sincronizados?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Depurar memoria',
-          onPress: async () => {
-            await clearOnlyPendingSync();
-            appAlert('Completado', 'Memoria local depurada con éxito.');
-            load(true);
-          },
-        },
-      ]
-    );
   };
 
   const isAdmin = profile?.rol === 'admin' || profile?.rol === 'superadmin';
@@ -407,20 +384,20 @@ export default function CajaScreen() {
       </View>
 
       <TouchableOpacity
-        onPress={handleClearPending}
+        onPress={handleExportBackup}
         style={{
           marginHorizontal: 16,
           marginBottom: 8,
           borderWidth: 1,
-          borderColor: '#FF3B30',
+          borderColor: apple.colors.blue,
           borderRadius: apple.radius.m,
           padding: 10,
           alignItems: 'center',
-          backgroundColor: '#FFF5F5',
+          backgroundColor: '#F0F7FF',
         }}
       >
-        <Text style={{ color: '#FF3B30', fontWeight: '700', fontSize: 12 }}>
-          <Icon name="shield" size={12} color="#FF3B30" />  {t('caja.verify_local_memory')}
+        <Text style={{ color: apple.colors.blue, fontWeight: '700', fontSize: 12 }}>
+          <Icon name="download" size={12} color={apple.colors.blue} />  Exportar respaldo pendiente
         </Text>
       </TouchableOpacity>
 

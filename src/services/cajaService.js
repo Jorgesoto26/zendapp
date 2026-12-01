@@ -556,6 +556,44 @@ export async function registrarNoPagosMasivos(facturasIds) {
 /**
  * Cuenta cuantos registros pendientes de sincronizar existen en SQLite local
  */
+export async function exportPendingBackup() {
+  const db = await getDbConnection();
+  const safeQuery = async (sql) => {
+    try {
+      return (await getData(db, sql)) || [];
+    } catch {
+      return [];
+    }
+  };
+
+  const movimientos = await safeQuery(
+    `SELECT * FROM movimientos WHERE estadoMovil IN ('actualizado', 'enviando') OR id < 0`
+  );
+  const ventas_pendientes = await safeQuery(
+    `SELECT * FROM ventas_pendientes WHERE estado IN ('pendiente', 'enviando')`
+  );
+  const pagos = await safeQuery(
+    `SELECT * FROM pagos WHERE estadoMovil IN ('actualizado', 'enviando')`
+  );
+
+  const total = movimientos.length + ventas_pendientes.length + pagos.length;
+
+  return {
+    exported_at: new Date().toISOString(),
+    total_pending: total,
+    counts: {
+      movimientos: movimientos.length,
+      ventas_pendientes: ventas_pendientes.length,
+      pagos: pagos.length,
+    },
+    data: {
+      movimientos,
+      ventas_pendientes,
+      pagos,
+    },
+  };
+}
+
 export async function getPendingSyncCount() {
   const db = await getDbConnection();
   let count = 0;

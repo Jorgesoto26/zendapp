@@ -243,8 +243,13 @@ const CrearCliente = () => {
         if (active) setActivePortfolioWarning(null);
       }
     };
-    checkDocPortfolio();
-    return () => { active = false; };
+    const timer = setTimeout(() => {
+      checkDocPortfolio();
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [cleanDoc]);
 
   const telError = useMemo(() => {
