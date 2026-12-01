@@ -26,6 +26,20 @@ import EvidencePreviewModal from '../../components/EvidencePreviewModal';
 import PaymentReceiptModal from '../../components/PaymentReceiptModal';
 import { useTranslation } from '../../i18n';
 
+function formatLocalDate(dateStr) {
+  if (!dateStr) return '—';
+  const clean = String(dateStr).split('T')[0].split(' ')[0];
+  const parts = clean.split('-').map(Number);
+  if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString();
+  }
+  try {
+    return new Date(dateStr).toLocaleDateString();
+  } catch {
+    return clean;
+  }
+}
+
 function StatusBadge({ estado }) {
   const map = {
     pagada: { bg: '#ECFDF5', border: '#A7F3D0', color: '#059669', label: 'PAGADA' },
@@ -587,7 +601,7 @@ export default function CreditDetail({ route, navigation }) {
                     <View style={styles.tr}>
                       <Text style={[styles.td, { flex: 0.6, fontWeight: '700' }]}>{item.numero ?? '—'}</Text>
                       <Text style={[styles.td, { flex: 1.4 }]}>
-                        {item.fecha_vencimiento ? new Date(item.fecha_vencimiento).toLocaleDateString() : '—'}
+                        {formatLocalDate(item.fecha_vencimiento)}
                       </Text>
                       <Text style={[styles.td, { flex: 1.2, textAlign: 'right', fontWeight: '700', color: '#1E1E1F' }]}>
                         {FormatMoneyDecimales(item.monto, invoiceCurrency)}

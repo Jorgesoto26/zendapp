@@ -243,7 +243,8 @@ export async function ensureDatabaseIntegrity(db) {
 
 /**
  * Auto-cura las fechas de vencimiento de cuotas en SQLite si fueron generadas con desfase de días
- * (por ejemplo créditos con pago adelantado donde la cuota 1 se guardó con fecha posterior a la creación).
+ * (por ejemplo créditos con pago adelantado donde la cuota 1 se guardó con la misma fecha de creación
+ * en lugar del día/período siguiente).
  */
 export async function healCuotasFechas(db) {
   try {
@@ -253,7 +254,7 @@ export async function healCuotasFechas(db) {
        FROM facturas f
        JOIN cuotas c ON (c.invoice_id = f.id OR CAST(c.invoice_id AS TEXT) = CAST(f.id AS TEXT)) AND c.numero = 1
        WHERE (f.pago_adelantado = 1 OR f.pago_adelantado = '1')
-         AND date(substr(c.fecha_vencimiento, 1, 10)) > date(substr(f.fecha, 1, 10))`
+         AND date(substr(c.fecha_vencimiento, 1, 10)) <= date(substr(f.fecha, 1, 10))`
     );
 
     if (facturasBroken && facturasBroken.length > 0) {
@@ -270,7 +271,7 @@ export async function healCuotasFechas(db) {
           );
           for (const c of cuotas) {
             const num = Number(c.numero);
-            const offset = num - 1; // Cuota 1 = fecha factura (offset 0), Cuota 2 = offset 1, etc.
+            const offset = num; // Cuota 1 = día/período siguiente (offset 1), Cuota 2 = offset 2, etc.
             let dVenc = new Date(baseDate);
             if (periodicidad === 'semanal') {
               dVenc.setDate(dVenc.getDate() + (offset * 7));
@@ -281,7 +282,10 @@ export async function healCuotasFechas(db) {
             } else {
               dVenc.setDate(dVenc.getDate() + offset);
             }
-            const fechaVenc = dVenc.toISOString().slice(0, 10);
+            const y = dVenc.getFullYear();
+            const m = String(dVenc.getMonth() + 1).padStart(2, '0');
+            const d = String(dVenc.getDate()).padStart(2, '0');
+            const fechaVenc = `${y}-${m}-${d}`;
             await db.executeSql(
               `UPDATE cuotas SET fecha_vencimiento = ? WHERE id = ?`,
               [fechaVenc, c.id]

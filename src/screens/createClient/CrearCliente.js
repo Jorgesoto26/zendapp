@@ -563,7 +563,7 @@ const CrearCliente = () => {
       for (let i = 1; i <= numCuotas; i++) {
         const valCuota = (i === numCuotas) ? cResto : cMonto;
         let dVenc = new Date();
-        const offset = pagoAdelantado ? (i - 1) : i;
+        const offset = i;
         if (periodicidad === 'semanal') {
           dVenc.setDate(dVenc.getDate() + (offset * 7));
         } else if (periodicidad === 'mensual') {
@@ -571,7 +571,10 @@ const CrearCliente = () => {
         } else {
           dVenc.setDate(dVenc.getDate() + offset);
         }
-        const fechaVenc = dVenc.toISOString().slice(0, 10);
+        const y = dVenc.getFullYear();
+        const m = String(dVenc.getMonth() + 1).padStart(2, '0');
+        const d = String(dVenc.getDate()).padStart(2, '0');
+        const fechaVenc = `${y}-${m}-${d}`;
         const isPagadaAdelantada = (i === 1 && pagoAdelantado);
 
         await database.executeSql(
@@ -666,11 +669,11 @@ const CrearCliente = () => {
         const advPagoId = tempId - 2;
         const advDateIso = `${proximoRecaudoStr}T08:00:00.000Z`;
 
-        // Registrar pago imputado al próximo día de recaudo
+        // Registrar pago imputado al próximo día de recaudo (ya sincronizado vía create_sale)
         await database.executeSql(
           `INSERT OR REPLACE INTO pagos (
             id, tipo, valor, horaDispositivo, idFactura, valorFactura, estadoMovil, nombre, secuencia_pago, idCaja, currency_code
-          ) VALUES (?, 'pago', ?, ?, ?, ?, 'actualizado', ?, ?, ?, ?)`,
+          ) VALUES (?, 'pago', ?, ?, ?, ?, 'sincronizado', ?, ?, ?, ?)`,
           [
             advPagoId,
             valorCuota,
@@ -684,10 +687,10 @@ const CrearCliente = () => {
           ]
         );
 
-        // Movimiento informativo con fecha del próximo día de recaudo
+        // Movimiento informativo con fecha del próximo día de recaudo (ya sincronizado vía create_sale)
         await database.executeSql(
           `INSERT INTO movimientos (id, descripcion, monto, horaDispositivo, tipo, estadoMovil, idCaja, fecha, idFactura, cliente_nombre, currency_code)
-           VALUES (?, ?, ?, ?, 'pago', 'actualizado', ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, 'pago', 'sincronizado', ?, ?, ?, ?, ?)`,
           [
             advPagoId,
             `Pago adelantado cuota 1: ${clienteDesc}`,

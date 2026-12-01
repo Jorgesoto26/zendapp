@@ -99,11 +99,10 @@ export const calculateCuotasAtrasadas = (factura = {}, cuotasFromDbCount = null,
           }
 
           // Cuotas esperadas que han vencido estrictamente antes de hoy (excluyendo la cuota de hoy que se cobra en el campo CUOTA)
-          // Si hubo pago adelantado (cuota 1 en día 0), las cuotas esperadas antes de hoy = periodosTranscurridos.
-          // Si no hubo pago adelantado (cuota 1 en día 1), las cuotas esperadas antes de hoy = periodosTranscurridos - 1.
+          // La cuota 1 siempre inicia al día/período siguiente (offset 1), incluso cuando hay pago adelantado.
           const cuotasEsperadasAntesDeHoy = Math.min(
             numCuotas,
-            pagoAdelantado ? periodosTranscurridos : Math.max(0, periodosTranscurridos - 1)
+            Math.max(0, periodosTranscurridos - 1)
           );
 
           mathVencidas = Math.max(0, cuotasEsperadasAntesDeHoy - cuotasPagas);
