@@ -30,8 +30,9 @@ react {
     // debuggableVariants = ["liteDebug", "prodDebug"]
 
     /* Bundling */
-    //   A list containing the node command and its flags. Default is just 'node'.
-    // nodeExecutableAndArgs = ["node"]
+    def nodePaths = ["/opt/homebrew/bin/node", "/usr/local/bin/node", System.getenv("NODE_BINARY")]
+    def foundNode = nodePaths.find { it && file(it).exists() } ?: "node"
+    nodeExecutableAndArgs = [foundNode]
     //
     //   The command to run when bundling. By default is 'bundle'
     // bundleCommand = "ram-bundle"
@@ -88,8 +89,8 @@ android {
         applicationId 'com.zendapp'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName '1.0.11'
+        versionCode 12
+        versionName '1.0.12'
     }
     signingConfigs {
         debug {
