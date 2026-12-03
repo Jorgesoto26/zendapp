@@ -84,7 +84,7 @@ const normalizeClient = (item, clientsByDoc = {}, latestPagoByFactura = {}, cuot
     pago_adelantado: Number(item.pago_adelantado) === 1,
     alias: item.alias || '',
     consecutivoTramitado: Number(item.consecutivoTramitado || 0),
-    currency_code: item.currency_code || 'COP',
+    currency_code: item.currency_code || null,
     nombreUno: item.nombreUno?.trim() || '',
     apellidoUno: item.apellidoUno?.trim() || '',
     telefono: (telFromRow || telFromClients).trim(),

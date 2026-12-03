@@ -157,11 +157,11 @@ Gracias por su pago.
                 )}
                 <Text style={styles.receiptOrgName}>{orgNombre}</Text>
                 {orgNit ? <Text style={styles.receiptOrgNit}>NIT: {orgNit}</Text> : null}
-                <View style={[styles.statusBadge, isPendingSync ? styles.badgePending : styles.badgeConfirmed]}>
+                {/* <View style={[styles.statusBadge, isPendingSync ? styles.badgePending : styles.badgeConfirmed]}>
                   <Text style={[styles.statusBadgeText, isPendingSync ? styles.textPending : styles.textConfirmed]}>
                     {isPendingSync ? 'PENDIENTE DE SINCRONIZAR' : 'PAGO CONFIRMADO'}
                   </Text>
-                </View>
+                </View> */}
               </View>
 
               {/* Receipt Body */}

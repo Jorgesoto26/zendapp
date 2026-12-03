@@ -191,7 +191,7 @@ const CrearCliente = () => {
         setConceptosInteres(conceptosData.filter(c => c.tipo === 'interes'));
         setConceptosPlazo(conceptosData.filter(c => c.tipo === 'plazo'));
       }
-      // Cargar clientes con creditos saldados para renovacion
+      // Cargar clientes con creditos saldados para renovacion (local + cache ligero de Supabase)
       const paid = await getData(
         db,
         `SELECT id, nombreUno, apellidoUno, alias, celular, documento, direccion, saldo
@@ -200,7 +200,16 @@ const CrearCliente = () => {
          GROUP BY documento
          ORDER BY fecha DESC LIMIT 50`
       );
-      setPaidClientsList(paid || []);
+      let cachedPaid = [];
+      try {
+        cachedPaid = await getData(db, `SELECT id, nombre AS nombreUno, apellido AS apellidoUno, alias, documento, celular, direccion FROM paid_clients_cache`) || [];
+      } catch {}
+      const mergedMap = new Map();
+      for (const p of (paid || [])) mergedMap.set(String(p.id), p);
+      for (const c of cachedPaid) {
+        if (!mergedMap.has(String(c.id))) mergedMap.set(String(c.id), c);
+      }
+      setPaidClientsList(Array.from(mergedMap.values()));
     } catch (e) {
       console.error('Error cargando conceptos en CrearCliente:', e);
     }
@@ -407,19 +416,50 @@ const CrearCliente = () => {
   };
 
   // Seleccionar cliente para renovacion
-  const handleSelectRenewalClient = (client) => {
+  const handleSelectRenewalClient = async (client) => {
     setPreviousInvoiceId(client.id);
-    setRenewalClientName(`${client.nombreUno || ''} ${client.apellidoUno || ''}`.trim());
-    setFormData(p => ({
-      ...p,
-      nombre: client.nombreUno || '',
-      apellido: client.apellidoUno || '',
-      alias: client.alias || '',
-      direccion: client.direccion || '',
-      telefono: (client.celular || '').replace(/\D/g, '').slice(0, 12),
-      documento: (client.documento || '').trim().slice(0, 12),
-    }));
+    const initialName = `${client.nombreUno || ''} ${client.apellidoUno || ''}`.trim();
+    setRenewalClientName(initialName);
     setShowRenewModal(false);
+
+    if (client.documento || client.celular || client.direccion) {
+      setFormData(p => ({
+        ...p,
+        nombre: client.nombreUno || '',
+        apellido: client.apellidoUno || '',
+        alias: client.alias || '',
+        direccion: client.direccion || '',
+        telefono: (client.celular || '').replace(/\D/g, '').slice(0, 12),
+        documento: (client.documento || '').trim().slice(0, 12),
+      }));
+      return;
+    }
+
+    // Si solo vino id y nombre del cache ligero, consultar sus datos por id en Supabase
+    try {
+      const { data: invData } = await supabase
+        .from('invoice')
+        .select('id, clients(nombre, apellido, alias, telefono, direccion, documento)')
+        .eq('id', client.id)
+        .maybeSingle();
+      const c = invData?.clients;
+      if (c) {
+        const nombre = c.nombre || '';
+        const apellido = c.apellido || '';
+        setRenewalClientName(`${nombre} ${apellido}`.trim() || initialName);
+        setFormData(p => ({
+          ...p,
+          nombre,
+          apellido,
+          alias: c.alias || '',
+          direccion: c.direccion || '',
+          telefono: (c.telefono || '').replace(/\D/g, '').slice(0, 12),
+          documento: (c.documento || '').trim().slice(0, 12),
+        }));
+      }
+    } catch (e) {
+      console.log('Error cargando detalle de cliente para renovacion:', e);
+    }
   };
 
   const handleClearRenewal = () => {
@@ -1342,7 +1382,7 @@ const CrearCliente = () => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.paidClientName}>{item.nombreUno} {item.apellidoUno}</Text>
                     <Text style={styles.paidClientSub}>Doc: {item.documento} · Tel: {item.celular || 'Sin teléfono'}</Text>
-                    {item.direccion ? <Text style={styles.paidClientDir}>{item.direccion}</Text> : null}
+                    {item.alias ? <Text style={styles.paidClientDir}>Alias: {item.alias}</Text> : null}
                   </View>
                   <View style={styles.paidClientAction}>
                     <Text style={styles.paidClientActionText}>{t('create_sale.renew')}</Text>

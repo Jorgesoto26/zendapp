@@ -580,6 +580,51 @@ export const saveInvoice = async (invoices) => {
     }
 
     console.log(`Guardadas ${tableContent.length} facturas en SQLite (transacción completada)`);
+
+    // Cachear en ligero los créditos saldados del vendedor para Renovación offline
+    try {
+      const uid = invoices?.[0]?.usuarioId || null;
+      if (uid) {
+        await db.executeSql(
+          `CREATE TABLE IF NOT EXISTS paid_clients_cache (
+            id TEXT PRIMARY KEY,
+            nombre TEXT,
+            apellido TEXT,
+            alias TEXT,
+            documento TEXT,
+            celular TEXT,
+            direccion TEXT
+          )`
+        );
+        try { await db.executeSql(`ALTER TABLE paid_clients_cache ADD COLUMN apellido TEXT`); } catch {}
+        try { await db.executeSql(`ALTER TABLE paid_clients_cache ADD COLUMN alias TEXT`); } catch {}
+        try { await db.executeSql(`ALTER TABLE paid_clients_cache ADD COLUMN documento TEXT`); } catch {}
+        try { await db.executeSql(`ALTER TABLE paid_clients_cache ADD COLUMN celular TEXT`); } catch {}
+        try { await db.executeSql(`ALTER TABLE paid_clients_cache ADD COLUMN direccion TEXT`); } catch {}
+
+        const { data: paidInvs } = await supabase
+          .from('invoice')
+          .select('id, clients(nombre, apellido, alias, documento, telefono, direccion)')
+          .eq('usuario_id', uid)
+          .lte('saldo', 0)
+          .order('created_at', { ascending: false })
+          .limit(200);
+        if (Array.isArray(paidInvs)) {
+          await db.executeSql(`DELETE FROM paid_clients_cache`);
+          for (const pi of paidInvs) {
+            if (!pi?.id) continue;
+            const c = pi.clients || {};
+            await db.executeSql(
+              `INSERT OR REPLACE INTO paid_clients_cache (id, nombre, apellido, alias, documento, celular, direccion) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              [String(pi.id), c.nombre || 'Cliente', c.apellido || '', c.alias || '', c.documento || '', c.telefono || '', c.direccion || '']
+            );
+          }
+        }
+      }
+    } catch (ePaid) {
+      console.log('Error cacheando clientes saldados:', ePaid);
+    }
+
     return true;
   } catch (err) {
     console.error('Error en saveInvoice:', err);

@@ -443,6 +443,7 @@ const ItemPayments = memo(({
           orgLogo: orgData.logo,
           metodo: 'Efectivo',
           isPendingSync: true,
+          currency_code: itemCurrency,
         };
 
         if (onShowReceipt) {
@@ -506,6 +507,7 @@ const ItemPayments = memo(({
         orgLogo: orgData.logo,
         metodo: 'Efectivo',
         isPendingSync: (propPendienteSync !== undefined ? propPendienteSync : pendienteSync),
+        currency_code: itemCurrency,
       };
 
       if (onShowReceipt) {
@@ -723,7 +725,7 @@ const ItemPayments = memo(({
             keyboardType="numeric"
             style={styles.sheetInput}
             value={valorParcial}
-            onChangeText={t => setValorParcial(formatMoneyInput(t, itemCurrency))}
+            onChangeText={t => setValorParcial((t || '').replace(/[^0-9.,]/g, ''))}
             onBlur={() => {
               if (valorParcial) {
                 setValorParcial(formatMoneyInput(valorParcial, itemCurrency, { forceDecimals: true }));

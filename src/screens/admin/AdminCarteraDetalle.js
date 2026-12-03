@@ -14,7 +14,12 @@ import {
   Modal,
   ScrollView,
   Platform,
+  Image,
+  Linking,
 } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
+import Toast from 'react-native-toast-message';
+import { getSignedUrl } from '../../services/multimediaService';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
@@ -26,6 +31,7 @@ import {
   getSubordinates,
   trasladarCartera,
 } from '../../services/adminService';
+import { supabase } from '../../lib/supabase';
 import { formatCurrency } from '../../utils/currency';
 import { useTranslation } from '../../i18n';
 
@@ -43,6 +49,7 @@ export default function AdminCarteraDetalle() {
   const [items, setItems] = useState([]);
   const [filtered, setFiltered] = useState([]);
   const [search, setSearch] = useState('');
+  const [filterStatus, setFilterStatus] = useState('activos');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -58,18 +65,76 @@ export default function AdminCarteraDetalle() {
   const [loadingDestinatarios, setLoadingDestinatarios] = useState(false);
   const [trasladando, setTrasladando] = useState(false);
 
+  // Estados para Saldados: modal info/edición de cliente y modal lista de créditos
+  const [saldadoClientModalVisible, setSaldadoClientModalVisible] = useState(false);
+  const [selectedSaldadoClient, setSelectedSaldadoClient] = useState(null);
+  const [editingSaldadoClient, setEditingSaldadoClient] = useState(false);
+  const [savingSaldadoClient, setSavingSaldadoClient] = useState(false);
+  const [saldadoDocPhotoUrl, setSaldadoDocPhotoUrl] = useState(null);
+  const [editSaldadoForm, setEditSaldadoForm] = useState({ nombre: '', alias: '', telefono: '', direccion: '' });
+  const [creditsListModalVisible, setCreditsListModalVisible] = useState(false);
+  const [selectedCreditsClient, setSelectedCreditsClient] = useState(null);
+
   const loadData = useCallback(async () => {
     if (!currentUserId) return;
+    setLoading(true);
     try {
-      const data = await getCarteraDetail(currentUserId);
-      setItems(data);
+      if (filterStatus === 'saldados') {
+        const { data: paidData, error: paidErr } = await supabase
+          .from('invoice')
+          .select('id, amount, saldo, created_at, currency_code, periodicidad, num_cuotas, client_id, clients(id, nombre, apellido, alias, telefono, direccion, documento, latitud, longitud, foto_documento_path)')
+          .eq('usuario_id', currentUserId)
+          .lte('saldo', 0)
+          .order('created_at', { ascending: false })
+          .limit(300);
+        if (paidErr) throw paidErr;
+        const grouped = new Map();
+        for (const inv of (paidData || [])) {
+          const c = inv.clients || {};
+          const groupKey = String(inv.client_id || c.id || c.documento || inv.id);
+          if (!grouped.has(groupKey)) {
+            grouped.set(groupKey, {
+              invoice_id: inv.id,
+              client_id: inv.client_id || c.id,
+              nombre_cliente: c.nombre || 'Cliente',
+              apellido_cliente: c.apellido || '',
+              alias: c.alias || '',
+              documento: c.documento || '',
+              telefono: c.telefono || '',
+              direccion: c.direccion || '',
+              latitud: c.latitud || null,
+              longitud: c.longitud || null,
+              foto_documento_path: c.foto_documento_path || null,
+              saldo: Number(inv.saldo || 0),
+              valor_credito: Number(inv.amount || 0),
+              cuotas_vencidas: 0,
+              saldo_vencido: 0,
+              currency_code: inv.currency_code || null,
+              credits: [],
+            });
+          }
+          grouped.get(groupKey).credits.push({
+            invoice_id: inv.id,
+            amount: Number(inv.amount || 0),
+            saldo: Number(inv.saldo || 0),
+            created_at: inv.created_at,
+            currency_code: inv.currency_code || null,
+            periodicidad: inv.periodicidad || 'diario',
+            num_cuotas: inv.num_cuotas || 0,
+          });
+        }
+        setItems(Array.from(grouped.values()));
+      } else {
+        const data = await getCarteraDetail(currentUserId);
+        setItems(data);
+      }
     } catch (err) {
       appAlert(t('common.error'), err.message || 'No se pudo cargar el detalle');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [currentUserId, t]);
+  }, [currentUserId, filterStatus, t]);
 
   useEffect(() => {
     loadData();
@@ -213,6 +278,35 @@ export default function AdminCarteraDetalle() {
         )}
       </View>
 
+      {/* Filtro Activos / Saldados */}
+      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 10 }}>
+        {[
+          { key: 'activos', label: 'Activos' },
+          { key: 'saldados', label: 'Saldados' },
+        ].map((opt) => {
+          const active = filterStatus === opt.key;
+          return (
+            <TouchableOpacity
+              key={opt.key}
+              onPress={() => setFilterStatus(opt.key)}
+              style={{
+                flex: 1,
+                paddingVertical: 8,
+                borderRadius: 10,
+                alignItems: 'center',
+                backgroundColor: active ? zendapp.colors.primary : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: active ? zendapp.colors.primary : zendapp.colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: active ? '#FFFFFF' : zendapp.colors.textSecondary }}>
+                {opt.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
       {/* Lista de Créditos */}
         {loading ? (
           <View style={{ flex: 1, paddingTop: 10 }}>
@@ -221,8 +315,109 @@ export default function AdminCarteraDetalle() {
         ) : (
         <FlatList
           data={filtered}
-          keyExtractor={(item) => item.invoice_id}
+          keyExtractor={(item) => String(item.client_id || item.invoice_id)}
           renderItem={({ item }) => {
+            if (filterStatus === 'saldados') {
+              const hasCoords = item.latitud != null && item.longitud != null && !isNaN(Number(item.latitud)) && !isNaN(Number(item.longitud));
+              return (
+                <View style={styles.card}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <TouchableOpacity
+                      style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: zendapp.colors.primary, alignItems: 'center', justifyContent: 'center' }}
+                      activeOpacity={0.75}
+                      onPress={async () => {
+                        setSelectedSaldadoClient(item);
+                        setEditSaldadoForm({
+                          nombre: `${item.nombre_cliente || ''} ${item.apellido_cliente || ''}`.trim(),
+                          alias: item.alias || '',
+                          telefono: item.telefono || '',
+                          direccion: item.direccion || '',
+                        });
+                        setEditingSaldadoClient(false);
+                        setSaldadoDocPhotoUrl(null);
+                        setSaldadoClientModalVisible(true);
+                        if (item.foto_documento_path) {
+                          try {
+                            const signed = await getSignedUrl(item.foto_documento_path);
+                            if (signed) setSaldadoDocPhotoUrl(signed);
+                          } catch {}
+                        }
+                      }}
+                    >
+                      <Icon name="user" size={18} color="#FFFFFF" />
+                    </TouchableOpacity>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.clientName} numberOfLines={1}>
+                        {item.nombre_cliente} {item.apellido_cliente || ''}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                          onPress={() => {
+                            if (!item.documento) return;
+                            Clipboard.setString(String(item.documento));
+                            Toast.show({ type: 'success', text1: 'Documento copiado' });
+                          }}
+                        >
+                          <Text style={styles.clientDoc}>Doc: {item.documento || 'S/D'}</Text>
+                          {!!item.documento && <Icon name="copy" size={11} color={zendapp.colors.textSecondary} />}
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                          onPress={() => {
+                            if (!item.telefono) return;
+                            Linking.openURL(`tel:${item.telefono}`).catch(() => {});
+                          }}
+                        >
+                          <Icon name="phone" size={11} color={zendapp.colors.primary} />
+                          <Text style={[styles.clientDoc, { color: zendapp.colors.primary, fontWeight: '600' }]}>
+                            {item.telefono || 'S/T'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 17,
+                        backgroundColor: hasCoords ? '#FEF2F2' : '#F2F4F7',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      onPress={() => {
+                        if (!hasCoords) {
+                          return appAlert('Ubicación', 'Este cliente no tiene coordenadas GPS registradas.');
+                        }
+                        const url = Platform.OS === 'ios'
+                          ? `http://maps.apple.com/?ll=${item.latitud},${item.longitud}`
+                          : `geo:${item.latitud},${item.longitud}?q=${item.latitud},${item.longitud}`;
+                        Linking.openURL(url).catch(() => {});
+                      }}
+                    >
+                      <Icon name="map-marker" size={15} color={hasCoords ? '#EE272D' : '#98A2B3'} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={[styles.cardFooter, { marginTop: 12 }]}>
+                    <Text style={{ fontSize: 12, color: zendapp.colors.textSecondary, fontWeight: '600' }}>
+                      {(item.credits || []).length} {(item.credits || []).length === 1 ? 'crédito saldado' : 'créditos saldados'}
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.btnVer}
+                      onPress={() => {
+                        setSelectedCreditsClient(item);
+                        setCreditsListModalVisible(true);
+                      }}
+                    >
+                      <Text style={styles.btnVerText}>{t('cartera.view_detail')}</Text>
+                      <Icon name="arrow-right" size={12} color={zendapp.colors.primary} style={{ marginLeft: 6 }} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            }
+
             const hasVencido = parseFloat(item.saldo_vencido) > 0;
             return (
               <TouchableOpacity
@@ -433,6 +628,205 @@ export default function AdminCarteraDetalle() {
                 )}
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Información / Edición de Cliente (Saldados) */}
+      <Modal
+        visible={saldadoClientModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSaldadoClientModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 18, maxHeight: '85%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: '#1E1E1F' }}>
+                {editingSaldadoClient ? 'Editar Cliente' : 'Información del Cliente'}
+              </Text>
+              <TouchableOpacity onPress={() => setSaldadoClientModalVisible(false)}>
+                <Icon name="times" size={18} color="#667085" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>NOMBRE</Text>
+              {editingSaldadoClient ? (
+                <TextInput
+                  value={editSaldadoForm.nombre}
+                  onChangeText={(v) => setEditSaldadoForm((p) => ({ ...p, nombre: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editSaldadoForm.nombre || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>ALIAS</Text>
+              {editingSaldadoClient ? (
+                <TextInput
+                  value={editSaldadoForm.alias}
+                  onChangeText={(v) => setEditSaldadoForm((p) => ({ ...p, alias: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editSaldadoForm.alias || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>TELÉFONO</Text>
+              {editingSaldadoClient ? (
+                <TextInput
+                  value={editSaldadoForm.telefono}
+                  onChangeText={(v) => setEditSaldadoForm((p) => ({ ...p, telefono: v.replace(/\D/g, '').slice(0, 12) }))}
+                  keyboardType="numeric"
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editSaldadoForm.telefono || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>DIRECCIÓN</Text>
+              {editingSaldadoClient ? (
+                <TextInput
+                  value={editSaldadoForm.direccion}
+                  onChangeText={(v) => setEditSaldadoForm((p) => ({ ...p, direccion: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editSaldadoForm.direccion || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>DOCUMENTO (NO EDITABLE)</Text>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: '#475467', marginBottom: 12 }}>{selectedSaldadoClient?.documento || '—'}</Text>
+
+              {saldadoDocPhotoUrl ? (
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 6 }}>FOTO DEL DOCUMENTO</Text>
+                  <Image source={{ uri: saldadoDocPhotoUrl }} style={{ width: '100%', height: 180, borderRadius: 10, backgroundColor: '#F2F4F7' }} resizeMode="cover" />
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              {editingSaldadoClient ? (
+                <>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#F2F4F7', alignItems: 'center' }}
+                    onPress={() => setEditingSaldadoClient(false)}
+                    disabled={savingSaldadoClient}
+                  >
+                    <Text style={{ fontWeight: '700', color: '#344054' }}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#EE272D', alignItems: 'center' }}
+                    disabled={savingSaldadoClient}
+                    onPress={async () => {
+                      if (!editSaldadoForm.nombre.trim()) return appAlert('Error', 'El nombre es obligatorio');
+                      setSavingSaldadoClient(true);
+                      try {
+                        const cid = selectedSaldadoClient?.client_id;
+                        if (!cid) throw new Error('No se encontró el ID del cliente');
+                        const { error: updErr } = await supabase
+                          .from('clients')
+                          .update({
+                            nombre: editSaldadoForm.nombre.trim(),
+                            apellido: '',
+                            alias: editSaldadoForm.alias.trim() || null,
+                            telefono: editSaldadoForm.telefono.trim() || null,
+                            direccion: editSaldadoForm.direccion.trim() || null,
+                          })
+                          .eq('id', cid);
+                        if (updErr) throw updErr;
+                        setItems((prev) => prev.map((it) => it.client_id === cid ? {
+                          ...it,
+                          nombre_cliente: editSaldadoForm.nombre.trim(),
+                          apellido_cliente: '',
+                          alias: editSaldadoForm.alias.trim(),
+                          telefono: editSaldadoForm.telefono.trim(),
+                          direccion: editSaldadoForm.direccion.trim(),
+                        } : it));
+                        setEditingSaldadoClient(false);
+                        appAlert('Actualizado', 'Información del cliente actualizada.');
+                      } catch (e) {
+                        appAlert('Error', e.message || 'No se pudo actualizar el cliente');
+                      } finally {
+                        setSavingSaldadoClient(false);
+                      }
+                    }}
+                  >
+                    {savingSaldadoClient ? <ActivityIndicator color="#fff" size="small" /> : <Text style={{ fontWeight: '700', color: '#fff' }}>Guardar</Text>}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#1E1E1F', alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                  onPress={() => setEditingSaldadoClient(true)}
+                >
+                  <Icon name="pencil" size={13} color="#fff" />
+                  <Text style={{ fontWeight: '700', color: '#fff' }}>Editar información</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Lista de Créditos del Cliente (Saldados) */}
+      <Modal
+        visible={creditsListModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreditsListModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, maxHeight: '75%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#1E1E1F' }}>
+                  Créditos de {selectedCreditsClient?.nombre_cliente} {selectedCreditsClient?.apellido_cliente || ''}
+                </Text>
+                <Text style={{ fontSize: 12, color: '#667085', marginTop: 2 }}>
+                  Toca un crédito para ver su detalle completo
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setCreditsListModalVisible(false)}>
+                <Icon name="times" size={18} color="#667085" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {(selectedCreditsClient?.credits || []).map((c, idx) => (
+                <TouchableOpacity
+                  key={String(c.invoice_id)}
+                  style={{
+                    padding: 14,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: '#EAECF0',
+                    backgroundColor: '#F9FAFB',
+                    marginBottom: 10,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                  onPress={() => {
+                    setCreditsListModalVisible(false);
+                    navigation.navigate('CreditDetail', {
+                      invoiceId: c.invoice_id,
+                      hideClientHeader: true,
+                    });
+                  }}
+                >
+                  <View>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E1E1F' }}>
+                      Crédito #{(selectedCreditsClient?.credits || []).length - idx} · {formatMoney(c.amount)}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: '#667085', marginTop: 2 }}>
+                      {c.created_at ? new Date(c.created_at).toLocaleDateString() : '—'} · {c.num_cuotas} cuotas ({c.periodicidad})
+                    </Text>
+                  </View>
+                  <Icon name="chevron-right" size={13} color="#667085" />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
