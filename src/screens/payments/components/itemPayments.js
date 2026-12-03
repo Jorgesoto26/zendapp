@@ -521,7 +521,7 @@ const ItemPayments = memo(({
 
   const textoChip = estadoMovil === 'actualizado' && tipoTramitado ? tipoTramitado : paymentType;
   const valorAMostrar = estadoMovil === 'actualizado' ? valorPagado : amount;
-  const isPending = status === 'PENDIENTE';
+  const isPending = estadoMovil === 'pendiente' && status === 'PENDIENTE';
   const amountColor = !isPending && tipoTramitado
     ? (tipoTramitado === 'NO PAGO' ? zendapp.colors.primary : tipoTramitado === 'PARCIAL' ? zendapp.colors.warning : zendapp.colors.success)
     : zendapp.colors.success;
@@ -704,7 +704,16 @@ const ItemPayments = memo(({
         </View>
       </TouchableOpacity>
 
-      <Modal isVisible={modalParcial} onBackdropPress={() => setModalParcial(false)} animationIn="slideInUp" animationOut="slideOutDown" backdropOpacity={0.4}>
+      <Modal
+        isVisible={modalParcial}
+        onBackdropPress={() => setModalParcial(false)}
+        animationIn="slideInUp"
+        animationOut="slideOutUp"
+        animationInTiming={150}
+        animationOutTiming={150}
+        backdropOpacity={0.4}
+        avoidKeyboard={true}
+      >
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <Text style={styles.sheetTitle}>{t('payments.partial_title')}</Text>

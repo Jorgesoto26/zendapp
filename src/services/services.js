@@ -554,6 +554,22 @@ export const saveInvoice = async (invoices) => {
                 [String(c.id), invIdStr, c.numero, c.fecha_vencimiento, Number(c.monto), c.estado || 'pendiente', Number(c.monto_pagado || 0)]
               );
             }
+            if (Array.isArray(raw.pagos) && raw.pagos.length > 0) {
+              for (const p of raw.pagos) {
+                if (!p || !p.id) continue;
+                const pSyncId = String(p.id);
+                const existingPago = await getData(db, `SELECT id FROM pagos WHERE sync_id = ? LIMIT 1`, [pSyncId]);
+                if (existingPago && existingPago.length > 0) continue;
+                const pValor = Number(p.amount != null ? p.amount : (p.valor != null ? p.valor : 0)) || 0;
+                const pTipo = p.method === 'nopago' ? 'nopago' : (p.tipo || 'pago');
+                const pFecha = p.hora_dispositivo || p.payment_date || p.created_at || new Date().toISOString();
+                await db.executeSql(
+                  `INSERT INTO pagos (sync_id, tipo, valor, horaDispositivo, idFactura, estadoMovil, nombre)
+                   VALUES (?, ?, ?, ?, ?, 'sincronizado', ?)`,
+                  [pSyncId, pTipo, pValor, pFecha, invIdStr, raw.nombreCliente || null]
+                );
+              }
+            }
           }
         }
       }

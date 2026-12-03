@@ -336,7 +336,24 @@ export default function CajaScreen() {
     const isIngreso = item.tipo === 'ingreso' || item.tipo === 'pago';
     const color = isIngreso ? apple.colors.success : '#FF3B30';
     let cleanDesc = item.descripcion || 'Sin descripción';
-    cleanDesc = cleanDesc.replace(/\s*\[-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\]\s*$/, '').trim();
+    cleanDesc = cleanDesc
+      .replace(/\s*\[-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\]\s*$/, '')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (item.cliente_nombre && !cleanDesc.toLowerCase().includes(item.cliente_nombre.toLowerCase())) {
+      cleanDesc = `${item.cliente_nombre}${cleanDesc ? ' · ' + cleanDesc : ''}`;
+    }
+
+    const rawDate = item.horaDispositivo || item.fecha;
+    let parsedDate = new Date(Date.now());
+    if (rawDate) {
+      const normalized = typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(rawDate) && !rawDate.endsWith('Z')
+        ? rawDate.replace(' ', 'T') + 'Z'
+        : rawDate;
+      const d = new Date(normalized);
+      if (!isNaN(d.getTime())) parsedDate = d;
+    }
 
     return (
       <View style={styles.row}>
@@ -348,7 +365,7 @@ export default function CajaScreen() {
             {item.tipo.toUpperCase()} · {isIngreso ? '+' : '-'}{FormatMoneyDecimales(item.monto != null ? item.monto : item.valor, item.currency_code || caja?.currency_code || userCurrency)}
           </Text>
           <Text style={styles.rowSub} numberOfLines={1}>
-            {cleanDesc} · {new Date(item.fecha || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {cleanDesc} · {parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </Text>
         </View>
       </View>

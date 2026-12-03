@@ -7,7 +7,7 @@
 
 import * as React from 'react';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import Navigation from './src/screens/Navigation';
 import { AuthProvider } from './src/context/AuthContext';
 import { I18nProvider } from './src/i18n';
@@ -29,6 +29,17 @@ function AppContentInner() {
   const isSyncingRef = useRef(false);
   const { showAlert } = useAppAlert();
   useEffect(() => { setGlobalAlertFn(showAlert); }, [showAlert]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION)
+      .then((has) => {
+        if (!has) {
+          return PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const sincronizarDatosConServidor = async () => {
     let timeoutId;

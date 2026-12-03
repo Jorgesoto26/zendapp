@@ -604,7 +604,12 @@ export default function CreditDetail({ route, navigation }) {
                         {formatLocalDate(item.fecha_vencimiento)}
                       </Text>
                       <Text style={[styles.td, { flex: 1.2, textAlign: 'right', fontWeight: '700', color: '#1E1E1F' }]}>
-                        {FormatMoneyDecimales(item.monto, invoiceCurrency)}
+                        {FormatMoneyDecimales(
+                          item.estado === 'parcial'
+                            ? Math.max(0, Number(item.monto || 0) - Number(item.monto_pagado || 0))
+                            : item.monto,
+                          invoiceCurrency
+                        )}
                       </Text>
                       <View style={{ flex: 1.2, alignItems: 'center' }}>
                         <StatusBadge estado={item.estado} />
