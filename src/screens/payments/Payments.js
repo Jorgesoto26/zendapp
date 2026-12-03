@@ -314,7 +314,7 @@ export default function Payments() {
             setOrgLogo(orgRows[0].logo_path);
           }
         }
-      } catch {}
+      } catch { }
     } catch (e) { console.error(e); } finally { setLoading(false); }
   }, []);
   useEffect(() => {
@@ -333,6 +333,7 @@ export default function Payments() {
 
   useFocusEffect(
     useCallback(() => {
+      setShowPending(true);
       loadClients();
     }, [loadClients])
   );
@@ -363,7 +364,7 @@ export default function Payments() {
             setOrgLogo(orgRows[0].logo_path);
           }
         }
-      } catch {}
+      } catch { }
       Toast.show({ text1: 'Cartera actualizada' });
     } catch (e) {
       console.log('Error refreshing payments:', e);
@@ -373,9 +374,9 @@ export default function Payments() {
     }
   };
 
-  const filteredClients = useMemo(() => clients.filter(c => (showPending ? (c.estadoMovil === 'pendiente' && c.saldo > 0 && c.estadoPago !== 'cancel') : (c.tipoTramitado != null || c.estadoMovil === 'actualizado')) && c.name.toLowerCase().includes(searchText.toLowerCase())), [clients, showPending, searchText]);
+  const filteredClients = useMemo(() => clients.filter(c => (showPending ? (c.estadoMovil === 'pendiente' && c.saldo > 0 && c.estadoPago !== 'cancel') : (c.estadoMovil === 'actualizado')) && c.name.toLowerCase().includes(searchText.toLowerCase())), [clients, showPending, searchText]);
 
-  
+
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -530,7 +531,8 @@ export default function Payments() {
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={5}
-            removeClippedSubviews={Platform.OS === 'android'}
+            removeClippedSubviews={false}
+            keyboardShouldPersistTaps="handled"
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}

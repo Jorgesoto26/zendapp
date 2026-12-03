@@ -696,7 +696,10 @@ export default function AdminCajaDetalle() {
                 </View>
                 <View style={{ flex: 1, marginHorizontal: 10 }}>
                   <Text style={styles.movDesc} numberOfLines={2}>
-                    {item.descripcion || item.tipo?.toUpperCase()}
+                    {(item.descripcion || item.tipo?.toUpperCase() || '')
+                      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+                      .replace(/\s{2,}/g, ' ')
+                      .trim() || item.tipo?.toUpperCase()}
                   </Text>
                   <Text style={styles.movTime}>{formatDate(item.fecha || item.created_at)}</Text>
                 </View>
