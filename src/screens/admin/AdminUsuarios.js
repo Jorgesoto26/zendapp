@@ -13,6 +13,7 @@ import {
   RefreshControl,
   Alert,
   BackHandler,
+  Animated,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
@@ -21,6 +22,7 @@ import { zendapp } from '../../theme/zendappTheme';
 import { appAlert } from '../../components/AppAlert';
 import LogoutConfirmModal from '../../components/LogoutConfirmModal';
 import AnimatedSegmentedControl from '../../components/AnimatedSegmentedControl';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { SkeletonList, SkeletonUserCard } from '../../components/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import UserHeaderBadge from '../../components/UserHeaderBadge';
@@ -44,7 +46,12 @@ export default function AdminUsuarios() {
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('activos'); // 'activos' | 'inactivos'
+  const [statusFilter, setStatusFilter] = useState('activos');
+  const { panHandlers: swipeHandlers, animatedStyle: swipeAnimStyle } = useHorizontalSwipe({
+    keys: ['activos', 'inactivos'],
+    currentKey: statusFilter,
+    onChange: setStatusFilter,
+  }); // 'activos' | 'inactivos'
   const [showLogout, setShowLogout] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -268,6 +275,7 @@ export default function AdminUsuarios() {
       </View>
 
       {/* Lista */}
+      <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
       {loading ? (
         <View style={{ flex: 1, paddingTop: 10 }}>
           <SkeletonList count={5} Component={SkeletonUserCard} />
@@ -304,6 +312,7 @@ export default function AdminUsuarios() {
           }
         />
       )}
+      </Animated.View>
 
       {/* Modal Crear / Editar */}
       <UserModal

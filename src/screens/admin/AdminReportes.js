@@ -13,12 +13,14 @@ import {
   Share,
   Alert,
   Platform,
+  Animated,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
 import { appAlert } from '../../components/AppAlert';
 import LogoutConfirmModal from '../../components/LogoutConfirmModal';
 import AnimatedSegmentedControl from '../../components/AnimatedSegmentedControl';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { SkeletonList, SkeletonCarteraCard } from '../../components/Skeleton';
 import { useAuth } from '../../context/AuthContext';
 import { getReporteConsolidado } from '../../services/adminService';
@@ -47,7 +49,12 @@ export default function AdminReportes() {
   const { t } = useTranslation();
   const [fechaIni, setFechaIni] = useState(getFirstDayOfMonthIso());
   const [fechaFin, setFechaFin] = useState(getTodayIso());
-  const [tipo, setTipo] = useState('consolidado'); // 'consolidado', 'gasto', 'movimiento'
+  const [tipo, setTipo] = useState('consolidado');
+  const { panHandlers: swipeHandlers, animatedStyle: swipeAnimStyle } = useHorizontalSwipe({
+    keys: ['consolidado', 'gasto', 'movimiento', 'facturacion'],
+    currentKey: tipo,
+    onChange: setTipo,
+  }); // 'consolidado', 'gasto', 'movimiento'
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -136,6 +143,7 @@ Generado el: ${new Date().toLocaleString('es-CO')}
           />
         </View>
 
+      <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
       {tipo !== 'facturacion' && (
         <BillingAlertBanner onPress={() => setTipo('facturacion')} />
       )}
@@ -254,6 +262,7 @@ Generado el: ${new Date().toLocaleString('es-CO')}
       )}
         </>
       )}
+      </Animated.View>
       <LogoutConfirmModal
         visible={showLogout}
         onClose={() => setShowLogout(false)}

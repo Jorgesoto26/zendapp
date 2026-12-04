@@ -5,7 +5,7 @@ export async function clearAllLocalData() {
   const db = await getDbConnection();
   try {
     // Solo borrar tablas operativas/transaccionales de datos locales
-    const toClear = ['pagos', 'detallesCaja', 'movimientos', 'facturas', 'copiaFacturas', 'deleteInvoice', 'cajas', 'ventas_pendientes'];
+    const toClear = ['pagos', 'detallesCaja', 'movimientos', 'facturas', 'copiaFacturas', 'deleteInvoice', 'cajas', 'ventas_pendientes', 'castigados_cache'];
     for (const tbl of toClear) {
       try { await db.executeSql(`DELETE FROM ${tbl}`); } catch {}
     }

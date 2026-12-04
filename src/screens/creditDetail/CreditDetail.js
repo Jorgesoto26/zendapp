@@ -1,5 +1,5 @@
 import AppBackground from '../../components/AppBackground';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,15 @@ import {
   Linking,
   Platform,
   BackHandler,
+  Modal,
+  TextInput,
+  Image,
+  Animated,
+  PanResponder,
+  Easing,
 } from 'react-native';
+import { useAuth } from '../../context/AuthContext';
+import { getSignedUrl } from '../../services/multimediaService';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { supabase } from '../../lib/supabase';
@@ -59,7 +67,9 @@ function StatusBadge({ estado }) {
 
 export default function CreditDetail({ route, navigation }) {
   const { t } = useTranslation();
-  const { invoiceId, clientName, address, telefono, latitud, longitud, saldo: saldoInicial } = route.params || {};
+  const { profile } = useAuth();
+  const isAdmin = profile?.rol === 'admin' || profile?.rol === 'super_admin' || profile?.role === 'admin' || profile?.role === 'super_admin';
+  const { invoiceId, clientName, address, telefono, latitud, longitud, saldo: saldoInicial, hideClientHeader } = route.params || {};
   const [loading, setLoading] = useState(true);
   const [invoice, setInvoice] = useState(null);
   const [client, setClient] = useState(null);
@@ -68,6 +78,62 @@ export default function CreditDetail({ route, navigation }) {
   const [docEvidenceModalVisible, setDocEvidenceModalVisible] = useState(false);
   const [receiptModalVisible, setReceiptModalVisible] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState(null);
+
+  // Redimensionamiento interactivo de los dos bloques (Tabla de cuotas / Historial de pagos)
+  const [containerHeight, setContainerHeight] = useState(0);
+  const containerHeightRef = useRef(0);
+  const splitRatioRef = useRef(0.62);
+  const blockOneHeight = useRef(new Animated.Value(0)).current;
+  const currentHeightRef = useRef(0);
+  const startHeightRef = useRef(0);
+
+  const dividerPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        startHeightRef.current = currentHeightRef.current;
+      },
+      onPanResponderMove: (_, gestureState) => {
+        const totalH = containerHeightRef.current;
+        if (!totalH) return;
+        const minH = totalH * 0.22;
+        const maxH = totalH * 0.85;
+        const nextH = Math.max(minH, Math.min(maxH, startHeightRef.current + gestureState.dy));
+        currentHeightRef.current = nextH;
+        blockOneHeight.setValue(nextH);
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        const totalH = containerHeightRef.current;
+        if (!totalH) return;
+        if (Math.abs(gestureState.dy) < 5) {
+          const curRatio = currentHeightRef.current / totalH;
+          const nextRatio = curRatio < 0.5 ? 0.62 : curRatio < 0.75 ? 0.82 : 0.32;
+          splitRatioRef.current = nextRatio;
+          const nextH = totalH * nextRatio;
+          currentHeightRef.current = nextH;
+          Animated.timing(blockOneHeight, {
+            toValue: nextH,
+            duration: 220,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: false,
+          }).start();
+        } else {
+          splitRatioRef.current = currentHeightRef.current / totalH;
+        }
+      },
+    })
+  ).current;
+  const [clientInfoModalVisible, setClientInfoModalVisible] = useState(false);
+  const [editingClient, setEditingClient] = useState(false);
+  const [savingClient, setSavingClient] = useState(false);
+  const [clientDocPhotoUrl, setClientDocPhotoUrl] = useState(null);
+  const [editClientForm, setEditClientForm] = useState({
+    nombre: '',
+    alias: '',
+    telefono: '',
+    direccion: '',
+  });
 
   // Estado unificado de coordenadas (Requisito 2)
   const [coords, setCoords] = useState({
@@ -425,9 +491,26 @@ export default function CreditDetail({ route, navigation }) {
       </View>
 
       {/* Vista dividida en 2 bloques con scroll vertical independiente */}
-      <View style={styles.twoBlockContainer}>
+      <View
+        style={styles.twoBlockContainer}
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          if (h > 0) {
+            containerHeightRef.current = h;
+            const target = h * splitRatioRef.current;
+            currentHeightRef.current = target;
+            blockOneHeight.setValue(target);
+            if (containerHeight === 0) setContainerHeight(h);
+          }
+        }}
+      >
         {/* BLOQUE 1: Información del cliente y detalles del crédito */}
-        <View style={styles.blockOneWrapper}>
+        <Animated.View
+          style={[
+            styles.blockOneWrapper,
+            containerHeight > 0 ? { height: blockOneHeight, flex: 0 } : { flex: 1.55 },
+          ]}
+        >
           <ScrollView
             style={styles.blockOneScroll}
             contentContainerStyle={styles.blockOneContent}
@@ -448,19 +531,49 @@ export default function CreditDetail({ route, navigation }) {
                     </Text>
                   </View>
                 </View>
-                <TouchableOpacity style={styles.renewalBtn} onPress={handleRenewPress} activeOpacity={0.8}>
-                  <Icon name="refresh" size={14} color="#fff" />
-                  <Text style={styles.renewalBtnText}>{t('cartera.renew_credit_btn')}</Text>
-                </TouchableOpacity>
+                {!isAdmin && (
+                  <TouchableOpacity style={styles.renewalBtn} onPress={handleRenewPress} activeOpacity={0.8}>
+                    <Icon name="refresh" size={14} color="#fff" />
+                    <Text style={styles.renewalBtnText}>{t('cartera.renew_credit_btn')}</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 
             {/* Resumen cliente */}
             <View style={styles.cardContainer}>
+              {!hideClientHeader && (
               <View style={styles.clientHeader}>
-                <View style={styles.avatar}>
-                  <Icon name="user" size={18} color="#fff" />
-                </View>
+                {isAdmin ? (
+                  <TouchableOpacity
+                    style={styles.avatar}
+                    activeOpacity={0.75}
+                    onPress={async () => {
+                      const fullName = client ? `${client.nombre || ''} ${client.apellido || ''}`.trim() : clientName || '';
+                      setEditClientForm({
+                        nombre: fullName,
+                        alias: client?.alias || '',
+                        telefono: client?.telefono || telefono || '',
+                        direccion: client?.direccion || address || '',
+                      });
+                      setEditingClient(false);
+                      setClientDocPhotoUrl(null);
+                      setClientInfoModalVisible(true);
+                      if (client?.foto_documento_path) {
+                        try {
+                          const signed = await getSignedUrl(client.foto_documento_path);
+                          if (signed) setClientDocPhotoUrl(signed);
+                        } catch {}
+                      }
+                    }}
+                  >
+                    <Icon name="user" size={18} color="#fff" />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.avatar}>
+                    <Icon name="user" size={18} color="#fff" />
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.clientName}>
                     {client ? `${client.nombre || ''} ${client.apellido || ''}`.trim() : clientName || 'Cliente'}
@@ -480,6 +593,7 @@ export default function CreditDetail({ route, navigation }) {
                   <Icon name="map-marker" size={16} color={hasCoords ? '#EE272D' : '#98A2B3'} />
                 </TouchableOpacity>
               </View>
+              )}
 
               <View style={styles.summaryRow}>
                 <View style={styles.summaryBox}>
@@ -621,10 +735,10 @@ export default function CreditDetail({ route, navigation }) {
               )}
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
 
-        {/* Separador entre bloques con barra visual */}
-        <View style={styles.blockDivider}>
+        {/* Separador interactivo entre bloques para redimensionar */}
+        <View style={styles.blockDivider} {...dividerPanResponder.panHandlers}>
           <View style={styles.blockDividerHandle} />
         </View>
 
@@ -700,6 +814,147 @@ export default function CreditDetail({ route, navigation }) {
         onClose={() => setReceiptModalVisible(false)}
         receiptData={activeReceipt}
       />
+
+      {/* Modal Información / Edición de Cliente (Solo Admin) */}
+      <Modal
+        visible={clientInfoModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setClientInfoModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 18, maxHeight: '85%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: '#1E1E1F' }}>
+                {editingClient ? 'Editar Cliente' : 'Información del Cliente'}
+              </Text>
+              <TouchableOpacity onPress={() => setClientInfoModalVisible(false)}>
+                <Icon name="times" size={18} color="#667085" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>NOMBRE</Text>
+              {editingClient ? (
+                <TextInput
+                  value={editClientForm.nombre}
+                  onChangeText={(v) => setEditClientForm((p) => ({ ...p, nombre: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editClientForm.nombre || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>ALIAS</Text>
+              {editingClient ? (
+                <TextInput
+                  value={editClientForm.alias}
+                  onChangeText={(v) => setEditClientForm((p) => ({ ...p, alias: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editClientForm.alias || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>TELÉFONO</Text>
+              {editingClient ? (
+                <TextInput
+                  value={editClientForm.telefono}
+                  onChangeText={(v) => setEditClientForm((p) => ({ ...p, telefono: v.replace(/\D/g, '').slice(0, 12) }))}
+                  keyboardType="numeric"
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editClientForm.telefono || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>DIRECCIÓN</Text>
+              {editingClient ? (
+                <TextInput
+                  value={editClientForm.direccion}
+                  onChangeText={(v) => setEditClientForm((p) => ({ ...p, direccion: v }))}
+                  style={{ borderWidth: 1, borderColor: '#D0D5DD', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: '#1E1E1F' }}
+                />
+              ) : (
+                <Text style={{ fontSize: 14, fontWeight: '600', color: '#1E1E1F', marginBottom: 10 }}>{editClientForm.direccion || '—'}</Text>
+              )}
+
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 4 }}>DOCUMENTO (NO EDITABLE)</Text>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: '#475467', marginBottom: 12 }}>{client?.documento || '—'}</Text>
+
+              {clientDocPhotoUrl ? (
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#667085', marginBottom: 6 }}>FOTO DEL DOCUMENTO</Text>
+                  <Image source={{ uri: clientDocPhotoUrl }} style={{ width: '100%', height: 180, borderRadius: 10, backgroundColor: '#F2F4F7' }} resizeMode="cover" />
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              {editingClient ? (
+                <>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#F2F4F7', alignItems: 'center' }}
+                    onPress={() => setEditingClient(false)}
+                    disabled={savingClient}
+                  >
+                    <Text style={{ fontWeight: '700', color: '#344054' }}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#EE272D', alignItems: 'center' }}
+                    disabled={savingClient}
+                    onPress={async () => {
+                      if (!editClientForm.nombre.trim()) {
+                        return appAlert('Error', 'El nombre es obligatorio');
+                      }
+                      setSavingClient(true);
+                      try {
+                        const targetClientId = invoice?.client_id || client?.id;
+                        if (!targetClientId) throw new Error('No se encontró el ID del cliente');
+                        const { error: updErr } = await supabase
+                          .from('clients')
+                          .update({
+                            nombre: editClientForm.nombre.trim(),
+                            apellido: '',
+                            alias: editClientForm.alias.trim() || null,
+                            telefono: editClientForm.telefono.trim() || null,
+                            direccion: editClientForm.direccion.trim() || null,
+                          })
+                          .eq('id', targetClientId);
+                        if (updErr) throw updErr;
+                        setClient((prev) => ({
+                          ...(prev || {}),
+                          nombre: editClientForm.nombre.trim(),
+                          apellido: '',
+                          alias: editClientForm.alias.trim(),
+                          telefono: editClientForm.telefono.trim(),
+                          direccion: editClientForm.direccion.trim(),
+                        }));
+                        setEditingClient(false);
+                        appAlert('Actualizado', 'Información del cliente actualizada.');
+                      } catch (e) {
+                        appAlert('Error', e.message || 'No se pudo actualizar el cliente');
+                      } finally {
+                        setSavingClient(false);
+                      }
+                    }}
+                  >
+                    {savingClient ? <ActivityIndicator color="#fff" size="small" /> : <Text style={{ fontWeight: '700', color: '#fff' }}>Guardar</Text>}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#1E1E1F', alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                  onPress={() => setEditingClient(true)}
+                >
+                  <Icon name="pencil" size={13} color="#fff" />
+                  <Text style={{ fontWeight: '700', color: '#fff' }}>Editar información</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -722,19 +977,19 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   blockDivider: {
-    height: 10,
+    height: 22,
     backgroundColor: '#F2F4F8',
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: '#EAECF0',
+    borderColor: '#E4E7EC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   blockDividerHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#D0D5DD',
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
   },
   blockTwoWrapper: {
     flex: 1,

@@ -27,6 +27,7 @@ import UserHeaderBadge from '../../components/UserHeaderBadge';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
 import ReorderTramitadosModal from './components/ReorderTramitadosModal';
 import { useTranslation } from '../../i18n';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 
 const mapPaymentType = (id) => ({ 1: 'MENSUAL', 2: 'SEMANAL', 3: 'QUINCENAL' }[id] || '—');
 const normalizeClient = (item, clientsByDoc = {}, latestPagoByFactura = {}, cuotasAtrasadasByFactura = {}, saldoVencidoByFactura = {}) => {
@@ -84,7 +85,7 @@ const normalizeClient = (item, clientsByDoc = {}, latestPagoByFactura = {}, cuot
     pago_adelantado: Number(item.pago_adelantado) === 1,
     alias: item.alias || '',
     consecutivoTramitado: Number(item.consecutivoTramitado || 0),
-    currency_code: item.currency_code || 'COP',
+    currency_code: item.currency_code || null,
     nombreUno: item.nombreUno?.trim() || '',
     apellidoUno: item.apellidoUno?.trim() || '',
     telefono: (telFromRow || telFromClients).trim(),
@@ -136,7 +137,10 @@ const loadClientsFromDB = async () => {
        AND ((estadoMovil = 'pendiente' AND saldo > 0)
             OR estadoMovil = 'actualizado'
             OR id IN (SELECT idFactura FROM pagos WHERE (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime'))))
-     ORDER BY CASE WHEN consecutivoTramitado IS NULL OR consecutivoTramitado <= 0 THEN 999999999 ELSE consecutivoTramitado END ASC, rowid ASC`,
+     ORDER BY
+       CASE WHEN consecutivoTramitado IS NULL OR consecutivoTramitado <= 0 THEN 999999999 ELSE consecutivoTramitado END ASC,
+       CASE WHEN ordenRuta IS NULL OR ordenRuta <= 0 THEN 999999999 ELSE ordenRuta END ASC,
+       rowid ASC`,
     [cajaId || '']
   );
   let clientsByDoc = {};
@@ -145,12 +149,17 @@ const loadClientsFromDB = async () => {
     if (clientsRows) for (const c of clientsRows) if (c.documento) clientsByDoc[c.documento] = c.telefono || '';
   } catch { }
 
-  // Cargar pagos locales para mapear trámite y sincronización en 1 sola consulta
+  // Cargar pagos locales de la caja/jornada actual para mapear trámite y sincronización en 1 sola consulta
   let latestPagoByFactura = {};
   try {
+    const pagosWhere = cajaId
+      ? `WHERE (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime') OR estadoMovil IN ('actualizado', 'enviando'))`
+      : `WHERE (date(substr(horaDispositivo,1,10)) = date('now','localtime') OR estadoMovil IN ('actualizado', 'enviando'))`;
+    const pagosParams = cajaId ? [cajaId] : [];
     const pagosRows = await getData(
       db,
-      `SELECT idFactura, tipo, valor, estadoMovil, id, horaDispositivo FROM pagos ORDER BY horaDispositivo ASC, rowid ASC`
+      `SELECT idFactura, tipo, valor, estadoMovil, id, horaDispositivo FROM pagos ${pagosWhere} ORDER BY horaDispositivo ASC, rowid ASC`,
+      pagosParams
     );
     if (pagosRows) {
       for (const p of pagosRows) {
@@ -254,14 +263,20 @@ export default function Payments() {
       const db = await getDbConnection();
       for (let i = 0; i < orderedItems.length; i++) {
         await db.executeSql(
-          `UPDATE facturas SET consecutivoTramitado = ? WHERE id = ?`,
-          [i + 1, String(orderedItems[i].id)]
+          `UPDATE facturas SET consecutivoTramitado = ?, ordenRuta = ? WHERE id = ?`,
+          [i + 1, i + 1, String(orderedItems[i].id)]
         );
       }
       await db.executeSql(
         `INSERT OR REPLACE INTO consecutivoTramitado (id, valor) VALUES (1, ?)`,
         [orderedItems.length]
       );
+      try {
+        const pOrders = orderedItems.map((it, idx) => ({ id: String(it.id), orden: idx + 1 }));
+        await supabase.rpc('rpc_set_invoices_orden_ruta', { p_orders: pOrders });
+      } catch (eRpc) {
+        console.log('rpc_set_invoices_orden_ruta reorder sync skipped/error:', eRpc?.message || eRpc);
+      }
       await loadClients();
       Toast.show({ text1: 'Orden de ruta guardado' });
     } catch (e) {
@@ -270,21 +285,16 @@ export default function Payments() {
     }
   }, [loadClients]);
 
-  // Animación suave de transición de lista
-  const listOpacity = useRef(new Animated.Value(1)).current;
-
   const handleTabChange = (pending) => {
     if (showPending === pending) return;
-
-    listOpacity.setValue(0.75);
-    Animated.timing(listOpacity, {
-      toValue: 1,
-      duration: 160,
-      useNativeDriver: true,
-    }).start();
-
     setShowPending(pending);
   };
+
+  const { panHandlers: swipeHandlers, animatedStyle: swipeAnimStyle } = useHorizontalSwipe({
+    keys: ['pendientes', 'tramitados'],
+    currentKey: showPending ? 'pendientes' : 'tramitados',
+    onChange: (key) => handleTabChange(key === 'pendientes'),
+  });
 
   const loadClients = useCallback(async () => {
     setLoading(true);
@@ -317,10 +327,15 @@ export default function Payments() {
       } catch { }
     } catch (e) { console.error(e); } finally { setLoading(false); }
   }, []);
+  const handlePaymentSuccess = useCallback(() => {
+    setSearchText('');
+    loadClients();
+  }, [loadClients]);
+
   useEffect(() => {
     loadClients();
     const unsubClient = eventBus.on(EVENTS.CLIENT_CREATED, () => loadClients());
-    const unsubPay = eventBus.on(EVENTS.PAYMENT_REGISTERED, () => loadClients());
+    const unsubPay = eventBus.on(EVENTS.PAYMENT_REGISTERED, () => handlePaymentSuccess());
     const unsubMov = eventBus.on(EVENTS.MOVEMENT_CHANGED, () => loadClients());
     const unsubSync = eventBus.on(EVENTS.SYNC_COMPLETED, () => loadClients());
     return () => {
@@ -329,7 +344,7 @@ export default function Payments() {
       unsubMov();
       unsubSync();
     };
-  }, [loadClients]);
+  }, [loadClients, handlePaymentSuccess]);
 
   useFocusEffect(
     useCallback(() => {
@@ -521,7 +536,7 @@ export default function Payments() {
           <SkeletonList count={4} Component={SkeletonPaymentCard} />
         </View>
       ) : (
-        <Animated.View style={{ flex: 1, opacity: listOpacity }}>
+        <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
           <FlatList
             style={{ flex: 1 }}
             contentContainerStyle={{ paddingBottom: 16, paddingTop: 6 }}
@@ -573,7 +588,7 @@ export default function Payments() {
                 tipoTramitado={item.tipoTramitado}
                 valorPagado={item.valorPagado}
                 pendienteSync={item.pendienteSync}
-                onPaymentSuccess={loadClients}
+                onPaymentSuccess={handlePaymentSuccess}
                 onShowReceipt={handleShowReceipt}
               />
             )}
@@ -581,7 +596,7 @@ export default function Payments() {
               <View style={styles.empty}>
                 <View style={styles.emptyIcon}><Icon name="search" size={22} color={zendapp.colors.border} /></View>
                 <Text style={styles.emptyTitle}>Sin resultados</Text>
-                <Text style={styles.emptySub}>{searchText ? 'Prueba otro término' : showPending ? 'No hay clientes por visitar' : 'No hay tramitados'}</Text>
+                <Text style={styles.emptySub}>{searchText ? 'Prueba otro término de búsqueda' : showPending ? 'No hay clientes por visitar' : 'No hay tramitados'}</Text>
               </View>
             }
           />

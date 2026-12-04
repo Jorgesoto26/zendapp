@@ -129,7 +129,7 @@ export default function PinLockScreen() {
             storedUser = params[0].valor;
             await setSavedUsername(storedUser);
           }
-        } catch {}
+        } catch { }
       }
       if (storedUser) {
         setSavedUsernameState(storedUser);
@@ -187,7 +187,7 @@ export default function PinLockScreen() {
                   unlockApp();
                   return;
                 }
-              } catch {}
+              } catch { }
             }
 
             // Si estamos sin conexión o falló sesión remota, restaurar perfil offline
@@ -317,11 +317,16 @@ export default function PinLockScreen() {
           text: 'Desvincular',
           style: 'destructive',
           onPress: async () => {
+            const ok = await signOut();
+            if (!ok) return;
             setSecretModalVisible(false);
             await setSavedUsername('');
             setSavedUsernameState('');
             setSecretEmail('');
-            await signOut();
+            try {
+              const db = await getDbConnection();
+              await db.executeSql(`UPDATE parametrizacion SET valor = NULL WHERE id IN (3, 4)`);
+            } catch { }
           },
         },
       ]

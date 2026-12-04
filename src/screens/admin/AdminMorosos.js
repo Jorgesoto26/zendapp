@@ -13,6 +13,7 @@ import {
   RefreshControl,
   Alert,
   Platform,
+  Animated,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
@@ -21,11 +22,12 @@ import { SkeletonList, SkeletonCarteraCard } from '../../components/Skeleton';
 import { appAlert } from '../../components/AppAlert';
 import LogoutConfirmModal from '../../components/LogoutConfirmModal';
 import { useAuth } from '../../context/AuthContext';
-import { getAdminMorosos, castigarCartera } from '../../services/adminService';
+import { getAdminMorosos, castigarCartera, getAdminCastigados, quitarCastigoCartera } from '../../services/adminService';
 import { formatCurrency } from '../../utils/currency';
 import UserHeaderBadge from '../../components/UserHeaderBadge';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
 import { useTranslation } from '../../i18n';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 
 const formatMoney = (val, currencyCode = 'COP') => {
   return formatCurrency(val, currencyCode);
@@ -43,7 +45,15 @@ export default function AdminMorosos() {
   const { signOut, isReadOnly, refreshBillingStatus } = useAuth();
   const { t } = useTranslation();
   const [items, setItems] = useState([]);
+  const [castigados, setCastigados] = useState([]);
+  const [activeTab, setActiveTab] = useState('morosos'); // 'morosos' | 'castigados'
+  const { panHandlers: swipeHandlers, animatedStyle: swipeAnimStyle } = useHorizontalSwipe({
+    keys: ['morosos', 'castigados'],
+    currentKey: activeTab,
+    onChange: setActiveTab,
+  });
   const [filtered, setFiltered] = useState([]);
+  const [filteredCastigados, setFilteredCastigados] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -51,8 +61,15 @@ export default function AdminMorosos() {
 
   const loadData = useCallback(async () => {
     try {
-      const data = await getAdminMorosos(50);
-      setItems(data);
+      const morososData = await getAdminMorosos(50);
+      setItems(morososData || []);
+      try {
+        const castigadosData = await getAdminCastigados();
+        setCastigados(castigadosData || []);
+      } catch (castErr) {
+        console.log('Error cargando castigados:', castErr);
+        setCastigados([]);
+      }
     } catch (err) {
       appAlert('Error', err.message || 'No se pudieron cargar los morosos');
     } finally {
@@ -68,6 +85,7 @@ export default function AdminMorosos() {
   useEffect(() => {
     if (!search.trim()) {
       setFiltered(items);
+      setFilteredCastigados(castigados);
     } else {
       const q = search.toLowerCase();
       setFiltered(
@@ -78,8 +96,18 @@ export default function AdminMorosos() {
             i.nombre_vendedor?.toLowerCase().includes(q)
         )
       );
+      setFilteredCastigados(
+        castigados.filter(
+          (i) =>
+            i.nombre_cliente?.toLowerCase().includes(q) ||
+            i.apellido_cliente?.toLowerCase().includes(q) ||
+            i.alias_cliente?.toLowerCase().includes(q) ||
+            i.documento_cliente?.toLowerCase().includes(q) ||
+            i.nombre_vendedor?.toLowerCase().includes(q)
+        )
+      );
     }
-  }, [search, items]);
+  }, [search, items, castigados]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -113,11 +141,37 @@ export default function AdminMorosos() {
     );
   };
 
+  const handleQuitarCastigo = (item) => {
+    if (isReadOnly) {
+      return appAlert('Modo Solo Lectura', 'No es posible quitar el castigo en modo solo lectura por pago pendiente de suscripción.');
+    }
+    Alert.alert(
+      'Quitar Castigo',
+      `¿Deseas rehabilitar el crédito de ${item.nombre_cliente} ${item.apellido_cliente || ''}?\n\nVolverá a aparecer en la ruta del vendedor y podrá solicitar nuevos créditos.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Habilitar',
+          onPress: async () => {
+            try {
+              await quitarCastigoCartera(item.invoice_id);
+              appAlert('Éxito', 'Cliente habilitado nuevamente');
+              loadData();
+            } catch (err) {
+              appAlert('Error', err.message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleOpenCredit = (item) => {
     navigation.navigate('CreditDetail', { invoiceId: item.invoice_id });
   };
 
   const totalVencido = items.reduce((acc, curr) => acc + (parseFloat(curr.saldo_vencido) || 0), 0);
+  const totalCastigado = castigados.reduce((acc, curr) => acc + (parseFloat(curr.saldo) || 0), 0);
 
   return (
     <SafeAreaView style={styles.root}>
@@ -128,26 +182,54 @@ export default function AdminMorosos() {
           <Text style={styles.headerTitle}>Cartera Morosa</Text>
           <UserHeaderBadge style={{ marginTop: 2, marginBottom: 1 }} />
           <Text style={styles.headerSubtitle}>
-            Top 50 clientes con mayor mora
+            {activeTab === 'morosos'
+              ? 'Top 50 clientes con mayor mora'
+              : 'Clientes bloqueados en la organización'}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={styles.badgeTop}>
-            <Text style={styles.badgeTopText}>{items.length} en mora</Text>
+            <Text style={styles.badgeTopText}>
+              {activeTab === 'morosos' ? `${items.length} en mora` : `${castigados.length} castigados`}
+            </Text>
           </View>
         </View>
       </View>
 
       <BillingAlertBanner />
 
-      {/* Banner Total Vencido */}
-      <View style={styles.banner}>
+      {/* Selector de sección: En Mora / Castigados */}
+      <View style={styles.tabsRow}>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'morosos' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('morosos')}
+        >
+          <Text style={[styles.tabBtnText, activeTab === 'morosos' && styles.tabBtnTextActive]}>
+            En Mora ({items.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'castigados' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('castigados')}
+        >
+          <Text style={[styles.tabBtnText, activeTab === 'castigados' && styles.tabBtnTextActive]}>
+            Castigados ({castigados.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Banner Total Vencido / Total Castigado */}
+      <View style={[styles.banner, activeTab === 'castigados' && { backgroundColor: '#1F2937' }]}>
         <View style={styles.bannerIcon}>
-          <Icon name="exclamation-triangle" size={18} color="#FFFFFF" />
+          <Icon name={activeTab === 'morosos' ? 'exclamation-triangle' : 'ban'} size={18} color="#FFFFFF" />
         </View>
         <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={styles.bannerLabel}>Total Vencido en Mora</Text>
-          <Text style={styles.bannerVal}>{formatMoney(totalVencido)}</Text>
+          <Text style={styles.bannerLabel}>
+            {activeTab === 'morosos' ? 'Total Vencido en Mora' : 'Total Saldo Castigado'}
+          </Text>
+          <Text style={styles.bannerVal}>
+            {formatMoney(activeTab === 'morosos' ? totalVencido : totalCastigado)}
+          </Text>
         </View>
       </View>
 
@@ -168,12 +250,13 @@ export default function AdminMorosos() {
         )}
       </View>
 
-      {/* Lista de Morosos */}
+      {/* Lista de Morosos o Castigados */}
+      <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
         {loading ? (
           <View style={{ flex: 1, paddingTop: 10 }}>
             <SkeletonList count={5} Component={SkeletonCarteraCard} />
           </View>
-        ) : (
+        ) : activeTab === 'morosos' ? (
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.invoice_id}
@@ -244,7 +327,78 @@ export default function AdminMorosos() {
             </View>
           }
         />
+      ) : (
+        <FlatList
+          data={filteredCastigados}
+          keyExtractor={(item) => item.invoice_id}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.clientName} numberOfLines={1}>
+                    {item.nombre_cliente} {item.apellido_cliente || ''}
+                    {item.alias_cliente ? ` (${item.alias_cliente})` : ''}
+                  </Text>
+                  <Text style={styles.vendedorText}>
+                    Doc: <Text style={{ fontWeight: '600', color: zendapp.colors.carbon }}>{item.documento_cliente || '—'}</Text> · {t('morosos.vendor')}{' '}
+                    <Text style={{ fontWeight: '600', color: zendapp.colors.carbon }}>{item.nombre_vendedor}</Text>
+                  </Text>
+                </View>
+                <View style={styles.moraWrap}>
+                  <Text style={styles.moraVal}>{formatMoney(item.saldo)}</Text>
+                  <Text style={styles.moraLabel}>Saldo castigado</Text>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.grid}>
+                <View style={styles.gridItem}>
+                  <Text style={styles.gridLabel}>Valor inicial</Text>
+                  <Text style={styles.gridVal}>{formatMoney(item.saldo_inicial)}</Text>
+                </View>
+                <View style={styles.gridItem}>
+                  <Text style={styles.gridLabel}>Teléfono</Text>
+                  <Text style={styles.gridVal}>{item.telefono_cliente || '—'}</Text>
+                </View>
+                <View style={styles.gridItem}>
+                  <Text style={styles.gridLabel}>{t('morosos.last_payment')}</Text>
+                  <Text style={styles.gridVal}>{formatDate(item.fecha_ultimo_pago)}</Text>
+                </View>
+              </View>
+
+              <View style={styles.cardFooter}>
+                <TouchableOpacity
+                  style={styles.btnHabilitar}
+                  onPress={() => handleQuitarCastigo(item)}
+                >
+                  <Icon name="unlock" size={12} color={zendapp.colors.success} />
+                  <Text style={styles.btnHabilitarText}>Quitar castigo</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.btnVer}
+                  onPress={() => handleOpenCredit(item)}
+                >
+                  <Text style={styles.btnVerText}>{t('morosos.view_credit')}</Text>
+                  <Icon name="arrow-right" size={12} color={zendapp.colors.primary} style={{ marginLeft: 6 }} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={zendapp.colors.primary} />}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Icon name="shield" size={44} color={zendapp.colors.textMuted} />
+              <Text style={styles.emptyTitle}>Sin clientes castigados</Text>
+              <Text style={styles.emptySubtitle}>No hay carteras castigadas en tu organización</Text>
+            </View>
+          }
+        />
       )}
+      </Animated.View>
       <LogoutConfirmModal
         visible={showLogout}
         onClose={() => setShowLogout(false)}
@@ -304,6 +458,35 @@ const styles = StyleSheet.create({
     borderColor: '#FECACA',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    borderRadius: 12,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(216, 220, 228, 0.85)',
+    gap: 6,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBtnActive: {
+    backgroundColor: zendapp.colors.primary,
+  },
+  tabBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: zendapp.colors.textSecondary,
+  },
+  tabBtnTextActive: {
+    color: '#FFFFFF',
   },
   banner: {
     flexDirection: 'row',
@@ -469,6 +652,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: zendapp.colors.primary,
+    marginLeft: 5,
+  },
+  btnHabilitar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  btnHabilitarText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: zendapp.colors.success,
     marginLeft: 5,
   },
   btnVer: {

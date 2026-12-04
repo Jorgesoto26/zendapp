@@ -14,6 +14,7 @@ import {
   RefreshControl,
   SafeAreaView,
   Share,
+  Animated,
 } from 'react-native';
 import RNShare from 'react-native-share';
 import RNFS from 'react-native-fs';
@@ -37,6 +38,7 @@ import { getCurrencySymbol, getCurrencyDecimals } from '../../utils/currency';
 import { apple } from '../../theme/appleTheme';
 import { AppleButton } from '../../components/AppleButton';
 import AnimatedSegmentedControl from '../../components/AnimatedSegmentedControl';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { SkeletonCaja } from '../../components/Skeleton';
 import UserHeaderBadge from '../../components/UserHeaderBadge';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
@@ -59,6 +61,11 @@ export default function CajaScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [saldoInicial, setSaldoInicial] = useState('');
   const [tab, setTab] = useState('actual');
+  const { panHandlers: swipeHandlers, animatedStyle: swipeAnimStyle } = useHorizontalSwipe({
+    keys: ['actual', 'historial'],
+    currentKey: tab,
+    onChange: setTab,
+  });
   const [modalNoPagos, setModalNoPagos] = useState(false);
   const [pendingClients, setPendingClients] = useState([]);
   const [selectedPendingIds, setSelectedPendingIds] = useState([]);
@@ -429,6 +436,7 @@ export default function CajaScreen() {
         </Text>
       </TouchableOpacity>
 
+      <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
       {tab === 'actual' ? (
         !caja ? (
           <View style={{ padding: 16 }}>
@@ -568,6 +576,7 @@ export default function CajaScreen() {
           contentContainerStyle={{ padding: 16, paddingTop: 8 }}
         />
       )}
+      </Animated.View>
       {/* Modal No Pagos Masivos */}
       <Modal
         isVisible={modalNoPagos}

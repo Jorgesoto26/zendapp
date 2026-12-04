@@ -41,6 +41,44 @@ export async function computeCajaSaldo(db, caja) {
   }
 }
 
+export async function resetTramitadosForNewCaja(db, currentCajaId = null) {
+  try {
+    if (currentCajaId) {
+      await db.executeSql(
+        `UPDATE facturas
+         SET estadoMovil = 'pendiente', consecutivoTramitado = 0
+         WHERE estadoMovil = 'actualizado'
+           AND id NOT IN (
+             SELECT DISTINCT idFactura FROM pagos
+             WHERE idFactura IS NOT NULL
+               AND (idCaja = ? OR estadoMovil IN ('actualizado', 'enviando'))
+           )`,
+        [String(currentCajaId)]
+      );
+    } else {
+      await db.executeSql(
+        `UPDATE facturas
+         SET estadoMovil = 'pendiente', consecutivoTramitado = 0
+         WHERE estadoMovil = 'actualizado'
+           AND id NOT IN (
+             SELECT DISTINCT idFactura FROM pagos
+             WHERE idFactura IS NOT NULL
+               AND estadoMovil IN ('actualizado', 'enviando')
+           )`
+      );
+    }
+    await db.executeSql(`CREATE TABLE IF NOT EXISTS consecutivoTramitado (id INTEGER PRIMARY KEY, valor INTEGER)`);
+    const maxRows = await getData(
+      db,
+      `SELECT COALESCE(MAX(consecutivoTramitado), 0) AS maxC FROM facturas WHERE estadoMovil = 'actualizado'`
+    );
+    const nextBase = Number(maxRows?.[0]?.maxC || 0);
+    await db.executeSql(`INSERT OR REPLACE INTO consecutivoTramitado (id, valor) VALUES (1, ?)`, [nextBase]);
+  } catch (e) {
+    console.log('resetTramitadosForNewCaja error:', e);
+  }
+}
+
 export async function saveCajaLocal(db, caja, userId = null) {
   if (!caja || !caja.id) return;
   const uid = userId || caja.usuario_id || null;
@@ -51,6 +89,16 @@ export async function saveCajaLocal(db, caja, userId = null) {
   const saldoFin = caja.saldo_final != null ? Number(caja.saldo_final) : saldoIni;
   const fechaCierre = caja.fecha_cierre || null;
   const adminCajaId = caja.admin_caja_id || null;
+
+  let isNewOpenCaja = false;
+  if (estado === 'abierta') {
+    try {
+      const existing = await getData(db, `SELECT id, estado FROM cajas WHERE id = ? LIMIT 1`, [String(caja.id)]);
+      if (!existing || existing.length === 0 || existing[0].estado !== 'abierta') {
+        isNewOpenCaja = true;
+      }
+    } catch {}
+  }
 
   try {
     await db.executeSql(
@@ -76,6 +124,10 @@ export async function saveCajaLocal(db, caja, userId = null) {
         }
       } catch (errClose) {
         console.log('Error actualizando cajas anteriores a cerrada en SQLite:', errClose);
+      }
+
+      if (isNewOpenCaja) {
+        await resetTramitadosForNewCaja(db, String(caja.id));
       }
     }
   } catch (err) {
@@ -504,8 +556,8 @@ export async function registrarNoPagosMasivos(facturasIds) {
 
       // 1. Actualizar estadoMovil en factura
       await db.executeSql(
-        `UPDATE facturas SET estadoMovil = 'actualizado', consecutivoTramitado = ? WHERE id = ?`,
-        [consecutivo, String(fid)]
+        `UPDATE facturas SET estadoMovil = 'actualizado', consecutivoTramitado = ?, ordenRuta = ? WHERE id = ?`,
+        [consecutivo, consecutivo, String(fid)]
       );
 
       // 2. Insertar pago con monto 0
@@ -679,13 +731,14 @@ export async function cerrarCaja(cajaId, { validateRoute = false } = {}) {
   const saldoFinal = rpcRes?.saldo_final || 0;
   const fechaCierre = new Date().toISOString();
 
-  // 4. Actualizar inmediatamente en SQLite local con estado 'cerrada'
+  // 4. Actualizar inmediatamente en SQLite local con estado 'cerrada' y reiniciar tramitados de la jornada
   try {
     const db = await getDbConnection();
     await db.executeSql(
       `UPDATE cajas SET estado = 'cerrada', fecha_cierre = ?, saldo_final = ? WHERE id = ?`,
       [fechaCierre, saldoFinal, String(cajaId)]
     );
+    await resetTramitadosForNewCaja(db, null);
   } catch (e) {
     console.log('Error actualizando cierre de caja local:', e);
   }

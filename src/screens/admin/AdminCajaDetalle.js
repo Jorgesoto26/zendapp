@@ -28,7 +28,9 @@ import {
 import { formatMoneyInput, parseMoneyToNumeric } from '../../utils/utilities';
 import { eventBus, EVENTS } from '../../utils/eventBus';
 import { supabase } from '../../lib/supabase';
+import { getDbConnection, getData } from '../../database/db';
 import EvidencePreviewModal from '../../components/EvidencePreviewModal';
+import PaymentReceiptModal from '../../components/PaymentReceiptModal';
 import { formatCurrency, getCurrencySymbol, getCurrencyDecimals } from '../../utils/currency';
 import { useTranslation } from '../../i18n';
 
@@ -80,6 +82,49 @@ export default function AdminCajaDetalle() {
   const [evidenceUri, setEvidenceUri] = useState(null);
   const [evidenceTitle, setEvidenceTitle] = useState('Evidencia');
 
+  // Comprobante de pago
+  const [receiptModalVisible, setReceiptModalVisible] = useState(false);
+  const [activeReceipt, setActiveReceipt] = useState(null);
+
+  const handleOpenReceipt = useCallback(async (item) => {
+    let orgData = { nombre: 'ZENDA', nit: '', logo: null };
+    try {
+      const db = await getDbConnection();
+      const orgRows = await getData(db, 'SELECT * FROM organizaciones LIMIT 1');
+      if (orgRows && orgRows.length > 0) {
+        orgData = {
+          nombre: orgRows[0].nombre || 'ZENDA',
+          nit: orgRows[0].nit || '',
+          logo: orgRows[0].logo_path || null,
+        };
+      }
+    } catch {}
+
+    const monto = Number(item.monto != null ? item.monto : item.valor) || 0;
+    const fallbackDesc = (item.descripcion || '')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+      .replace(/^Pago:\s*/i, '')
+      .trim();
+
+    setActiveReceipt({
+      id: item.id,
+      idFactura: item.invoiceId || null,
+      clienteNombre: item.clientDisplayName || fallbackDesc || 'Cliente',
+      clienteDoc: item.clientDoc || '',
+      fecha: item.fecha || item.created_at || new Date().toISOString(),
+      valor: monto,
+      saldoRestante: item.invoiceSaldo != null ? item.invoiceSaldo : null,
+      vendedorNombre: cajaState?.nombre || caja?.nombre || 'Vendedor',
+      orgNombre: orgData.nombre,
+      orgNit: orgData.nit,
+      orgLogo: orgData.logo,
+      metodo: item.tipo === 'nopago' ? 'No Pago' : 'Efectivo',
+      isPendingSync: false,
+      currency_code: cajaCurrency,
+    });
+    setReceiptModalVisible(true);
+  }, [cajaState, caja, cajaCurrency]);
+
   // Subordinados abiertos (Requisito 7)
   const [subModalVisible, setSubModalVisible] = useState(false);
   const [openSubordinates, setOpenSubordinates] = useState([]);
@@ -128,17 +173,25 @@ export default function AdminCajaDetalle() {
       const data = await getCajaMovements(cajaId);
       const rawMovements = data || [];
 
-      // Identificar ventas para enriquecer con cliente, interés, plazo y cuotas pagadas
+      // Identificar facturas asociadas a ventas, pagos o no pagos para enriquecer con cliente y alias
+      const extractUuid = (desc) => {
+        const match = (desc || '').match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+        return match ? match[0] : null;
+      };
+
       const invoiceIds = Array.from(
         new Set(
           rawMovements
+            .filter((m) => m.tipo === 'venta' || m.tipo === 'pago' || m.tipo === 'nopago')
+            .map((m) => extractUuid(m.descripcion))
+            .filter(Boolean)
+        )
+      );
+      const ventaInvoiceIds = Array.from(
+        new Set(
+          rawMovements
             .filter((m) => m.tipo === 'venta')
-            .map((m) => {
-              const match = (m.descripcion || '').match(
-                /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-              );
-              return match ? match[0] : null;
-            })
+            .map((m) => extractUuid(m.descripcion))
             .filter(Boolean)
         )
       );
@@ -179,36 +232,51 @@ export default function AdminCajaDetalle() {
           console.log('Error obteniendo facturas enriquecidas:', eInv);
         }
 
-        try {
-          const { data: cuotasList } = await supabase
-            .from('cuotas')
-            .select('invoice_id, estado')
-            .in('invoice_id', invoiceIds);
+        if (ventaInvoiceIds.length > 0) {
+          try {
+            const { data: cuotasList } = await supabase
+              .from('cuotas')
+              .select('invoice_id, estado')
+              .in('invoice_id', ventaInvoiceIds);
 
-          if (cuotasList) {
-            for (const c of cuotasList) {
-              if (!cuotasMap[c.invoice_id]) {
-                cuotasMap[c.invoice_id] = { total: 0, pagadas: 0 };
-              }
-              cuotasMap[c.invoice_id].total++;
-              if (c.estado === 'pagada') {
-                cuotasMap[c.invoice_id].pagadas++;
+            if (cuotasList) {
+              for (const c of cuotasList) {
+                if (!cuotasMap[c.invoice_id]) {
+                  cuotasMap[c.invoice_id] = { total: 0, pagadas: 0 };
+                }
+                cuotasMap[c.invoice_id].total++;
+                if (c.estado === 'pagada') {
+                  cuotasMap[c.invoice_id].pagadas++;
+                }
               }
             }
+          } catch (eCuotas) {
+            console.log('Error obteniendo cuotas enriquecidas:', eCuotas);
           }
-        } catch (eCuotas) {
-          console.log('Error obteniendo cuotas enriquecidas:', eCuotas);
         }
       }
 
-      // Enriquecer cada movimiento de tipo venta
+      // Enriquecer movimientos con datos del cliente (ventas, pagos y no pagos)
       const enriched = rawMovements.map((m) => {
-        if (m.tipo !== 'venta') return m;
+        const invId = extractUuid(m.descripcion);
 
-        const match = (m.descripcion || '').match(
-          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-        );
-        const invId = match ? match[0] : null;
+        if (m.tipo !== 'venta') {
+          if ((m.tipo === 'pago' || m.tipo === 'nopago') && invId && invoicesMap[invId]) {
+            const inv = invoicesMap[invId];
+            const cli = inv.clients;
+            const clientName = [cli?.nombre, cli?.apellido].filter(Boolean).join(' ') || cli?.alias || 'Cliente';
+            const clientAlias = cli?.alias ? ` (${cli.alias})` : '';
+            return {
+              ...m,
+              clientDisplayName: `${clientName}${clientAlias}`,
+              clientDoc: cli?.documento || '',
+              invoiceSaldo: Number(inv.saldo) || 0,
+              invoiceId: inv.id,
+            };
+          }
+          return m;
+        }
+
         if (!invId || !invoicesMap[invId]) {
           return {
             ...m,
@@ -273,6 +341,8 @@ export default function AdminCajaDetalle() {
         (m) =>
           m.descripcion?.toLowerCase().includes(q) ||
           m.cleanTitle?.toLowerCase().includes(q) ||
+          m.clientDisplayName?.toLowerCase().includes(q) ||
+          m.clientDoc?.includes(q) ||
           m.invoiceData?.clientName?.toLowerCase().includes(q) ||
           m.invoiceData?.documento?.includes(q)
       );
@@ -674,8 +744,17 @@ export default function AdminCajaDetalle() {
             }
 
             const isPositive = item.tipo === 'ingreso' || item.tipo === 'pago';
+            const isPagoOrNoPago = item.tipo === 'pago' || item.tipo === 'nopago';
             const isGasto = item.tipo === 'gasto' || (item.tipo === 'retiro' && item.descripcion?.toLowerCase().includes('gasto'));
             const hasEvidencia = !!item.evidencia_path;
+            const tipoLabel = isGasto ? 'GASTO' : (item.tipo === 'nopago' ? 'NO PAGO' : (item.tipo || 'MOV').toUpperCase());
+            const cleanDesc = (item.descripcion || '')
+              .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            const subtitleText = item.clientDisplayName
+              ? `${item.tipo === 'nopago' ? 'No pago' : 'Pago'}: ${item.clientDisplayName}`
+              : (cleanDesc || tipoLabel);
 
             return (
               <View style={styles.movCard}>
@@ -695,21 +774,29 @@ export default function AdminCajaDetalle() {
                   />
                 </View>
                 <View style={{ flex: 1, marginHorizontal: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={[styles.movAmount, { color: isPositive ? zendapp.colors.success : zendapp.colors.danger }]}>
+                      {tipoLabel} · {isPositive ? '+' : '-'}{formatMoney(item.monto)}
+                    </Text>
+                  </View>
                   <Text style={styles.movDesc} numberOfLines={2}>
-                    {(item.descripcion || item.tipo?.toUpperCase() || '')
-                      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
-                      .replace(/\s{2,}/g, ' ')
-                      .trim() || item.tipo?.toUpperCase()}
+                    {subtitleText}
                   </Text>
                   <Text style={styles.movTime}>{formatDate(item.fecha || item.created_at)}</Text>
                 </View>
-                <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
-                  <Text style={[styles.movAmount, { color: isPositive ? zendapp.colors.success : zendapp.colors.danger }]}>
-                    {isPositive ? '+' : '-'}{formatMoney(item.monto)}
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {isPagoOrNoPago && (
+                    <TouchableOpacity
+                      style={styles.btnMiniReceipt}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      onPress={() => handleOpenReceipt(item)}
+                    >
+                      <Icon name="file-text-o" size={14} color={zendapp.colors.carbon} />
+                    </TouchableOpacity>
+                  )}
                   {hasEvidencia && (
                     <TouchableOpacity
-                      style={[styles.btnMiniPhoto, { marginTop: 4 }]}
+                      style={styles.btnMiniPhoto}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       onPress={() => {
                         setEvidenceUri(item.evidencia_path);
@@ -886,6 +973,13 @@ export default function AdminCajaDetalle() {
         readOnly={true}
         initialUri={evidenceUri}
         title={evidenceTitle}
+      />
+
+      {/* Comprobante de Pago */}
+      <PaymentReceiptModal
+        visible={receiptModalVisible}
+        onClose={() => setReceiptModalVisible(false)}
+        receiptData={activeReceipt}
       />
     </SafeAreaView>
   );
@@ -1239,6 +1333,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 6,
+  },
+  btnMiniReceipt: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#F2F4F7',
+    borderWidth: 1,
+    borderColor: '#E4E7EC',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   btnMiniPhotoText: {
     fontSize: 10,

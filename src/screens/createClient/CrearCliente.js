@@ -28,6 +28,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getCajaActual } from '../../services/cajaService';
 import { getCurrentLocationOrNull } from '../../services/movementsService';
 import { SyncWithSupabase } from '../../utils/sync';
+import { supabase } from '../../lib/supabase';
 import {
   formatMoneyInput,
   parseMoneyToNumeric,
@@ -139,10 +140,35 @@ const CrearCliente = () => {
   const [paidClientsList, setPaidClientsList] = useState([]);
   const [searchRenewText, setSearchRenewText] = useState('');
   const [activePortfolioWarning, setActivePortfolioWarning] = useState(null);
+  const [castigadoBlocked, setCastigadoBlocked] = useState(null);
 
   useEffect(() => {
     Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
     LoadData();
+  }, []);
+
+  const handleClearRenewal = useCallback(() => {
+    setPreviousInvoiceId(null);
+    setRenewalClientName(null);
+    setFormData({
+      nombre: '',
+      apellido: '',
+      alias: '',
+      direccion: '',
+      telefono: '',
+      genero: 'masculino',
+      documento: '',
+      valor: '',
+      numCuotas: '30',
+      tasaInteres: '20',
+    });
+    setFotoDocumento(null);
+    setPagoAdelantado(false);
+    setPeriodicidad('diario');
+    setActivePortfolioWarning(null);
+    setCastigadoBlocked(null);
+    setShowRenewModal(false);
+    setSearchRenewText('');
   }, []);
 
   // Recibir renovacion desde rutas externas (ej. CreditDetail)
@@ -161,8 +187,9 @@ const CrearCliente = () => {
         documento: (rc.documento || '').trim().slice(0, 12),
         genero: rc.genero || p.genero || 'masculino',
       }));
+      navigation.setParams({ renewClient: undefined });
     }
-  }, [route.params?.renewClient]);
+  }, [route.params?.renewClient, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -179,8 +206,9 @@ const CrearCliente = () => {
       return () => {
         sub.remove();
         beforeRemove();
+        handleClearRenewal();
       };
-    }, [navigation])
+    }, [navigation, handleClearRenewal])
   );
 
   const LoadData = async () => {
@@ -191,7 +219,7 @@ const CrearCliente = () => {
         setConceptosInteres(conceptosData.filter(c => c.tipo === 'interes'));
         setConceptosPlazo(conceptosData.filter(c => c.tipo === 'plazo'));
       }
-      // Cargar clientes con creditos saldados para renovacion
+      // Cargar clientes con creditos saldados para renovacion (local + cache ligero de Supabase)
       const paid = await getData(
         db,
         `SELECT id, nombreUno, apellidoUno, alias, celular, documento, direccion, saldo
@@ -200,7 +228,16 @@ const CrearCliente = () => {
          GROUP BY documento
          ORDER BY fecha DESC LIMIT 50`
       );
-      setPaidClientsList(paid || []);
+      let cachedPaid = [];
+      try {
+        cachedPaid = await getData(db, `SELECT id, nombre AS nombreUno, apellido AS apellidoUno, alias, documento, celular, direccion FROM paid_clients_cache`) || [];
+      } catch {}
+      const mergedMap = new Map();
+      for (const p of (paid || [])) mergedMap.set(String(p.id), p);
+      for (const c of cachedPaid) {
+        if (!mergedMap.has(String(c.id))) mergedMap.set(String(c.id), c);
+      }
+      setPaidClientsList(Array.from(mergedMap.values()));
     } catch (e) {
       console.error('Error cargando conceptos en CrearCliente:', e);
     }
@@ -214,11 +251,45 @@ const CrearCliente = () => {
     let active = true;
     const checkDocPortfolio = async () => {
       if (!cleanDoc || cleanDoc.length < 6) {
-        if (active) setActivePortfolioWarning(null);
+        if (active) {
+          setActivePortfolioWarning(null);
+          setCastigadoBlocked(null);
+        }
         return;
       }
       try {
         const db = await getDbConnection();
+
+        // 1. Verificar bloqueo por cartera castigada en la organización (caché local + respaldo remoto)
+        let blockedInfo = null;
+        try {
+          const castRows = await getData(
+            db,
+            `SELECT documento, nombre, apellido FROM castigados_cache WHERE TRIM(documento) = ? LIMIT 1`,
+            [cleanDoc]
+          );
+          if (castRows && castRows.length > 0) {
+            const cName = `${castRows[0].nombre || ''} ${castRows[0].apellido || ''}`.trim() || 'Este cliente';
+            blockedInfo = { documento: cleanDoc, clientName: cName };
+          }
+        } catch {}
+
+        if (!blockedInfo) {
+          try {
+            const { data: remoteCast, error: remoteCastErr } = await supabase.rpc('get_castigados_docs_org');
+            if (!remoteCastErr && Array.isArray(remoteCast)) {
+              const found = remoteCast.find(r => (r?.documento || '').trim() === cleanDoc);
+              if (found) {
+                const cName = `${found.nombre || ''} ${found.apellido || ''}`.trim() || 'Este cliente';
+                blockedInfo = { documento: cleanDoc, clientName: cName };
+              }
+            }
+          } catch {}
+        }
+
+        if (!active) return;
+        setCastigadoBlocked(blockedInfo);
+
         const rows = await getData(
           db,
           `SELECT nombreUno, apellidoUno, saldo
@@ -407,40 +478,50 @@ const CrearCliente = () => {
   };
 
   // Seleccionar cliente para renovacion
-  const handleSelectRenewalClient = (client) => {
+  const handleSelectRenewalClient = async (client) => {
     setPreviousInvoiceId(client.id);
-    setRenewalClientName(`${client.nombreUno || ''} ${client.apellidoUno || ''}`.trim());
-    setFormData(p => ({
-      ...p,
-      nombre: client.nombreUno || '',
-      apellido: client.apellidoUno || '',
-      alias: client.alias || '',
-      direccion: client.direccion || '',
-      telefono: (client.celular || '').replace(/\D/g, '').slice(0, 12),
-      documento: (client.documento || '').trim().slice(0, 12),
-    }));
+    const initialName = `${client.nombreUno || ''} ${client.apellidoUno || ''}`.trim();
+    setRenewalClientName(initialName);
     setShowRenewModal(false);
-  };
 
-  const handleClearRenewal = () => {
-    setPreviousInvoiceId(null);
-    setRenewalClientName(null);
-    setFormData({
-      nombre: '',
-      apellido: '',
-      alias: '',
-      direccion: '',
-      telefono: '',
-      genero: 'masculino',
-      documento: '',
-      valor: '',
-      numCuotas: '30',
-      tasaInteres: '20',
-    });
-    setFotoDocumento(null);
-    setPagoAdelantado(false);
-    setPeriodicidad('diario');
-    setActivePortfolioWarning(null);
+    if (client.documento || client.celular || client.direccion) {
+      setFormData(p => ({
+        ...p,
+        nombre: client.nombreUno || '',
+        apellido: client.apellidoUno || '',
+        alias: client.alias || '',
+        direccion: client.direccion || '',
+        telefono: (client.celular || '').replace(/\D/g, '').slice(0, 12),
+        documento: (client.documento || '').trim().slice(0, 12),
+      }));
+      return;
+    }
+
+    // Si solo vino id y nombre del cache ligero, consultar sus datos por id en Supabase
+    try {
+      const { data: invData } = await supabase
+        .from('invoice')
+        .select('id, clients(nombre, apellido, alias, telefono, direccion, documento)')
+        .eq('id', client.id)
+        .maybeSingle();
+      const c = invData?.clients;
+      if (c) {
+        const nombre = c.nombre || '';
+        const apellido = c.apellido || '';
+        setRenewalClientName(`${nombre} ${apellido}`.trim() || initialName);
+        setFormData(p => ({
+          ...p,
+          nombre,
+          apellido,
+          alias: c.alias || '',
+          direccion: c.direccion || '',
+          telefono: (c.telefono || '').replace(/\D/g, '').slice(0, 12),
+          documento: (c.documento || '').trim().slice(0, 12),
+        }));
+      }
+    } catch (e) {
+      console.log('Error cargando detalle de cliente para renovacion:', e);
+    }
   };
 
   const handleSubmit = async () => {
@@ -496,6 +577,49 @@ const CrearCliente = () => {
       );
       return;
     }
+
+    // Bloqueo estricto por cartera castigada en toda la organización
+    try {
+      const dbCast = await getDbConnection();
+      let blocked = castigadoBlocked;
+      if (!blocked) {
+        try {
+          const castRows = await getData(
+            dbCast,
+            `SELECT documento, nombre, apellido FROM castigados_cache WHERE TRIM(documento) = ? LIMIT 1`,
+            [cleanDoc]
+          );
+          if (castRows && castRows.length > 0) {
+            blocked = {
+              documento: cleanDoc,
+              clientName: `${castRows[0].nombre || ''} ${castRows[0].apellido || ''}`.trim() || 'Este cliente',
+            };
+          }
+        } catch {}
+      }
+      if (!blocked) {
+        try {
+          const { data: remoteCast, error: remoteCastErr } = await supabase.rpc('get_castigados_docs_org');
+          if (!remoteCastErr && Array.isArray(remoteCast)) {
+            const found = remoteCast.find(r => (r?.documento || '').trim() === cleanDoc);
+            if (found) {
+              blocked = {
+                documento: cleanDoc,
+                clientName: `${found.nombre || ''} ${found.apellido || ''}`.trim() || 'Este cliente',
+              };
+            }
+          }
+        } catch {}
+      }
+      if (blocked) {
+        setCastigadoBlocked(blocked);
+        appAlert(
+          'Cliente bloqueado',
+          `${blocked.clientName} (Doc. ${cleanDoc}) tiene una cartera castigada en la organización y no puede recibir nuevos créditos.\n\nSolo un administrador puede quitar el castigo.`
+        );
+        return;
+      }
+    } catch {}
 
     // Verificar si el cliente ya tiene cartera activa con saldo > 0
     try {
@@ -693,9 +817,9 @@ const CrearCliente = () => {
           id, nombreUno, apellidoUno, alias, documento, celular, direccion,
           saldo, valorInicial, valorCuota, num_cuotas, cuotasPagas, cuotasVencidas,
           estado, estadoMovil, fecha, idVendedor, usuarioId, paymentTermId, detalles,
-          consecutivoTramitado, latitud, longitud, previous_invoice_id,
+          consecutivoTramitado, ordenRuta, latitud, longitud, previous_invoice_id,
           periodicidad, tasa_interes, pago_adelantado, foto_documento_path, currency_code
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pendiente', 'actualizado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pendiente', 'actualizado', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           String(tempId),
           nombre.trim(),
@@ -714,6 +838,7 @@ const CrearCliente = () => {
           userId,
           matchingPlazoId,
           JSON.stringify(salePayload),
+          consecutivo,
           consecutivo,
           latitudStr,
           longitudStr,
@@ -1002,6 +1127,28 @@ const CrearCliente = () => {
                 error={docError}
                 editable={!previousInvoiceId}
               />
+
+              {castigadoBlocked && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FEF2F2',
+                    borderWidth: 1,
+                    borderColor: '#FECACA',
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    marginBottom: 10,
+                    gap: 8,
+                  }}
+                >
+                  <Icon name="ban" size={14} color="#DC2626" />
+                  <Text style={{ flex: 1, fontSize: 12, color: '#991B1B', fontWeight: '700', lineHeight: 16 }}>
+                    Cliente bloqueado: {castigadoBlocked.clientName} (Doc. {castigadoBlocked.documento}) tiene cartera castigada en la organización. Solo el administrador puede habilitarlo.
+                  </Text>
+                </View>
+              )}
 
               {activePortfolioWarning && (
                 <View
@@ -1342,7 +1489,7 @@ const CrearCliente = () => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.paidClientName}>{item.nombreUno} {item.apellidoUno}</Text>
                     <Text style={styles.paidClientSub}>Doc: {item.documento} · Tel: {item.celular || 'Sin teléfono'}</Text>
-                    {item.direccion ? <Text style={styles.paidClientDir}>{item.direccion}</Text> : null}
+                    {item.alias ? <Text style={styles.paidClientDir}>Alias: {item.alias}</Text> : null}
                   </View>
                   <View style={styles.paidClientAction}>
                     <Text style={styles.paidClientActionText}>{t('create_sale.renew')}</Text>

@@ -209,6 +209,28 @@ export const castigarCartera = async (invoiceId) => {
 };
 
 /**
+ * Quita el castigo de un crédito para rehabilitar al cliente
+ */
+export const quitarCastigoCartera = async (invoiceId) => {
+  await ensureAuthenticatedSession();
+  const { data, error } = await supabase.rpc('admin_quitar_castigo_cartera', {
+    p_invoice_id: invoiceId,
+  });
+  if (error) throw new Error(error.message || 'Error al quitar el castigo del crédito');
+  return data;
+};
+
+/**
+ * Obtiene la lista de clientes con cartera castigada en la organización/jerarquía
+ */
+export const getAdminCastigados = async () => {
+  await ensureAuthenticatedSession();
+  const { data, error } = await supabase.rpc('admin_get_castigados');
+  if (error) throw new Error(error.message || 'Error al obtener clientes castigados');
+  return data || [];
+};
+
+/**
  * Obtiene la lista de cajas (con métricas calculadas)
  * @param {string|null} fechaIni - Fecha inicial ISO (YYYY-MM-DD)
  * @param {string|null} fechaFin - Fecha final ISO (YYYY-MM-DD)

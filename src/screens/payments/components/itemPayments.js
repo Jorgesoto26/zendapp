@@ -169,7 +169,7 @@ const getAndIncrementConsecutivo = async (db) => {
   }
   return next;
 };
-const updateFacturaWithConsecutivo = async (db, id, updates, c) => updateData(db, 'facturas', { ...updates, id, consecutivoTramitado: c });
+const updateFacturaWithConsecutivo = async (db, id, updates, c) => updateData(db, 'facturas', { ...updates, id, consecutivoTramitado: c, ordenRuta: c });
 const getUltimoTramite = async (db, idFactura) => {
   const r = await getData(
     db,
@@ -443,6 +443,7 @@ const ItemPayments = memo(({
           orgLogo: orgData.logo,
           metodo: 'Efectivo',
           isPendingSync: true,
+          currency_code: itemCurrency,
         };
 
         if (onShowReceipt) {
@@ -506,6 +507,7 @@ const ItemPayments = memo(({
         orgLogo: orgData.logo,
         metodo: 'Efectivo',
         isPendingSync: (propPendienteSync !== undefined ? propPendienteSync : pendienteSync),
+        currency_code: itemCurrency,
       };
 
       if (onShowReceipt) {
@@ -520,7 +522,8 @@ const ItemPayments = memo(({
   }, [id, name, nombreUno, documento, valorPagado, saldo, profile, propPendienteSync, pendienteSync, onShowReceipt]);
 
   const textoChip = estadoMovil === 'actualizado' && tipoTramitado ? tipoTramitado : paymentType;
-  const valorAMostrar = estadoMovil === 'actualizado' ? valorPagado : amount;
+  const cuotaEfectiva = saldo > 0 ? Math.min(amount, saldo) : amount;
+  const valorAMostrar = estadoMovil === 'actualizado' ? valorPagado : cuotaEfectiva;
   const isPending = estadoMovil === 'pendiente' && status === 'PENDIENTE';
   const amountColor = !isPending && tipoTramitado
     ? (tipoTramitado === 'NO PAGO' ? zendapp.colors.primary : tipoTramitado === 'PARCIAL' ? zendapp.colors.warning : zendapp.colors.success)
@@ -723,7 +726,7 @@ const ItemPayments = memo(({
             keyboardType="numeric"
             style={styles.sheetInput}
             value={valorParcial}
-            onChangeText={t => setValorParcial(formatMoneyInput(t, itemCurrency))}
+            onChangeText={t => setValorParcial((t || '').replace(/[^0-9.,]/g, ''))}
             onBlur={() => {
               if (valorParcial) {
                 setValorParcial(formatMoneyInput(valorParcial, itemCurrency, { forceDecimals: true }));

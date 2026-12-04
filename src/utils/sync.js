@@ -550,6 +550,7 @@ const sendCollectedItems = async (sessionParam = null) => {
     const db = await getDbConnection();
 
     const results = [];
+    const routeOrdersToSync = [];
     for (const item of globalSyncCollection) {
       const mapping = (item._syncKey ? idMapping.get(item._syncKey) : null) || idMapping.get(item.id) || { type: item._syncType || 'payment' };
       try {
@@ -595,6 +596,9 @@ const sendCollectedItems = async (sessionParam = null) => {
               p_client_uuid: localPaymentUuid,
             });
             if (rpcErr) throw rpcErr;
+            if (Number(item.detalle?.secuencia_pago) > 0 && item.detalle?.idFactura) {
+              routeOrdersToSync.push({ id: String(item.detalle.idFactura), orden: Number(item.detalle.secuencia_pago) });
+            }
             results.push({ idv: item.id, idn: rpcId, ok: true, syncKey: item._syncKey, type: 'payment', factura: item.detalle.idFactura });
             continue;
           }
@@ -615,6 +619,9 @@ const sendCollectedItems = async (sessionParam = null) => {
           console.log(" Payment synced: ", data, error);
 
           if (error) throw error;
+          if (Number(item.detalle?.secuencia_pago) > 0 && item.detalle?.idFactura) {
+            routeOrdersToSync.push({ id: String(item.detalle.idFactura), orden: Number(item.detalle.secuencia_pago) });
+          }
           results.push({ idv: item.id, idn: data, ok: true, syncKey: item._syncKey, type: 'payment', factura: item.detalle.idFactura });
         } else if (mapping.type === 'movimiento') {
           let targetCajaId = item.detalle.idCaja || null;
@@ -723,6 +730,13 @@ const sendCollectedItems = async (sessionParam = null) => {
     if (okItems.length > 0) {
       await processResponseAndUpdateTables(okItems);
       resultSummary.syncedCount = okItems.length;
+    }
+    if (routeOrdersToSync.length > 0) {
+      try {
+        await supabase.rpc('rpc_set_invoices_orden_ruta', { p_orders: routeOrdersToSync });
+      } catch (eOrd) {
+        console.log('rpc_set_invoices_orden_ruta sync skipped/error:', eOrd?.message || eOrd);
+      }
     }
 
     if (errItems.length > 0) {
