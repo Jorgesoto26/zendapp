@@ -1,5 +1,5 @@
 import AppBackground from '../../components/AppBackground';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,9 @@ import {
   Modal,
   TextInput,
   Image,
+  Animated,
+  PanResponder,
+  Easing,
 } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { getSignedUrl } from '../../services/multimediaService';
@@ -75,6 +78,52 @@ export default function CreditDetail({ route, navigation }) {
   const [docEvidenceModalVisible, setDocEvidenceModalVisible] = useState(false);
   const [receiptModalVisible, setReceiptModalVisible] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState(null);
+
+  // Redimensionamiento interactivo de los dos bloques (Tabla de cuotas / Historial de pagos)
+  const [containerHeight, setContainerHeight] = useState(0);
+  const containerHeightRef = useRef(0);
+  const splitRatioRef = useRef(0.62);
+  const blockOneHeight = useRef(new Animated.Value(0)).current;
+  const currentHeightRef = useRef(0);
+  const startHeightRef = useRef(0);
+
+  const dividerPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        startHeightRef.current = currentHeightRef.current;
+      },
+      onPanResponderMove: (_, gestureState) => {
+        const totalH = containerHeightRef.current;
+        if (!totalH) return;
+        const minH = totalH * 0.22;
+        const maxH = totalH * 0.85;
+        const nextH = Math.max(minH, Math.min(maxH, startHeightRef.current + gestureState.dy));
+        currentHeightRef.current = nextH;
+        blockOneHeight.setValue(nextH);
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        const totalH = containerHeightRef.current;
+        if (!totalH) return;
+        if (Math.abs(gestureState.dy) < 5) {
+          const curRatio = currentHeightRef.current / totalH;
+          const nextRatio = curRatio < 0.5 ? 0.62 : curRatio < 0.75 ? 0.82 : 0.32;
+          splitRatioRef.current = nextRatio;
+          const nextH = totalH * nextRatio;
+          currentHeightRef.current = nextH;
+          Animated.timing(blockOneHeight, {
+            toValue: nextH,
+            duration: 220,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: false,
+          }).start();
+        } else {
+          splitRatioRef.current = currentHeightRef.current / totalH;
+        }
+      },
+    })
+  ).current;
   const [clientInfoModalVisible, setClientInfoModalVisible] = useState(false);
   const [editingClient, setEditingClient] = useState(false);
   const [savingClient, setSavingClient] = useState(false);
@@ -442,9 +491,26 @@ export default function CreditDetail({ route, navigation }) {
       </View>
 
       {/* Vista dividida en 2 bloques con scroll vertical independiente */}
-      <View style={styles.twoBlockContainer}>
+      <View
+        style={styles.twoBlockContainer}
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          if (h > 0) {
+            containerHeightRef.current = h;
+            const target = h * splitRatioRef.current;
+            currentHeightRef.current = target;
+            blockOneHeight.setValue(target);
+            if (containerHeight === 0) setContainerHeight(h);
+          }
+        }}
+      >
         {/* BLOQUE 1: Información del cliente y detalles del crédito */}
-        <View style={styles.blockOneWrapper}>
+        <Animated.View
+          style={[
+            styles.blockOneWrapper,
+            containerHeight > 0 ? { height: blockOneHeight, flex: 0 } : { flex: 1.55 },
+          ]}
+        >
           <ScrollView
             style={styles.blockOneScroll}
             contentContainerStyle={styles.blockOneContent}
@@ -669,10 +735,10 @@ export default function CreditDetail({ route, navigation }) {
               )}
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
 
-        {/* Separador entre bloques con barra visual */}
-        <View style={styles.blockDivider}>
+        {/* Separador interactivo entre bloques para redimensionar */}
+        <View style={styles.blockDivider} {...dividerPanResponder.panHandlers}>
           <View style={styles.blockDividerHandle} />
         </View>
 
@@ -911,19 +977,19 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   blockDivider: {
-    height: 10,
+    height: 22,
     backgroundColor: '#F2F4F8',
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: '#EAECF0',
+    borderColor: '#E4E7EC',
     alignItems: 'center',
     justifyContent: 'center',
   },
   blockDividerHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#D0D5DD',
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
   },
   blockTwoWrapper: {
     flex: 1,

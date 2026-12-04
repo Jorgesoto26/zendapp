@@ -169,7 +169,7 @@ const getAndIncrementConsecutivo = async (db) => {
   }
   return next;
 };
-const updateFacturaWithConsecutivo = async (db, id, updates, c) => updateData(db, 'facturas', { ...updates, id, consecutivoTramitado: c });
+const updateFacturaWithConsecutivo = async (db, id, updates, c) => updateData(db, 'facturas', { ...updates, id, consecutivoTramitado: c, ordenRuta: c });
 const getUltimoTramite = async (db, idFactura) => {
   const r = await getData(
     db,
@@ -522,7 +522,8 @@ const ItemPayments = memo(({
   }, [id, name, nombreUno, documento, valorPagado, saldo, profile, propPendienteSync, pendienteSync, onShowReceipt]);
 
   const textoChip = estadoMovil === 'actualizado' && tipoTramitado ? tipoTramitado : paymentType;
-  const valorAMostrar = estadoMovil === 'actualizado' ? valorPagado : amount;
+  const cuotaEfectiva = saldo > 0 ? Math.min(amount, saldo) : amount;
+  const valorAMostrar = estadoMovil === 'actualizado' ? valorPagado : cuotaEfectiva;
   const isPending = estadoMovil === 'pendiente' && status === 'PENDIENTE';
   const amountColor = !isPending && tipoTramitado
     ? (tipoTramitado === 'NO PAGO' ? zendapp.colors.primary : tipoTramitado === 'PARCIAL' ? zendapp.colors.warning : zendapp.colors.success)

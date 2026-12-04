@@ -404,6 +404,7 @@ export const saveInvoice = async (invoices) => {
   // Determinar facturas tramitadas en la caja actual para NO revertirlas a pendiente
   let tramitadasEnEstaCaja = new Set();
   let localConsecutivos = {};
+  let localOrdenRuta = {};
   let localCoords = {};
   try {
     const cajaActual = await getCajaActual();
@@ -412,10 +413,10 @@ export const saveInvoice = async (invoices) => {
     let queryPagos = `SELECT DISTINCT idFactura FROM pagos WHERE 1=1`;
     let params = [];
     if (currentCajaId) {
-      queryPagos += ` AND (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime'))`;
+      queryPagos += ` AND (idCaja = ? OR date(substr(horaDispositivo,1,10)) = date('now','localtime') OR estadoMovil IN ('actualizado', 'enviando'))`;
       params.push(currentCajaId);
     } else {
-      queryPagos += ` AND date(substr(horaDispositivo,1,10)) = date('now','localtime')`;
+      queryPagos += ` AND (date(substr(horaDispositivo,1,10)) = date('now','localtime') OR estadoMovil IN ('actualizado', 'enviando'))`;
     }
     const pagosRows = await getData(db, queryPagos, params);
     if (pagosRows) {
@@ -424,16 +425,25 @@ export const saveInvoice = async (invoices) => {
       }
     }
 
-    // Preservar estado 'actualizado' y consecutivo de las facturas que ya están tramitadas localmente
+    // Preservar consecutivoTramitado solo para las facturas que siguen tramitadas en esta caja/jornada
     const localActualizadas = await getData(db, `SELECT id, consecutivoTramitado FROM facturas WHERE estadoMovil = 'actualizado'`);
     if (localActualizadas) {
       for (const a of localActualizadas) {
-        if (a.id) {
-          tramitadasEnEstaCaja.add(String(a.id));
-          if (a.consecutivoTramitado) localConsecutivos[String(a.id)] = a.consecutivoTramitado;
+        if (a.id && a.consecutivoTramitado) {
+          localConsecutivos[String(a.id)] = a.consecutivoTramitado;
         }
       }
     }
+
+    // Preservar ordenRuta persistente de cada factura para mantener el orden de visita entre jornadas
+    try {
+      const rowsOrden = await getData(db, `SELECT id, ordenRuta FROM facturas WHERE ordenRuta IS NOT NULL AND ordenRuta > 0`);
+      if (rowsOrden) {
+        for (const ro of rowsOrden) {
+          if (ro.id) localOrdenRuta[String(ro.id)] = Number(ro.ordenRuta);
+        }
+      }
+    } catch {}
 
     // Preservar coordenadas existentes localmente para no sobreescribirlas si el servidor devuelve null
     try {
@@ -525,6 +535,7 @@ export const saveInvoice = async (invoices) => {
       foto_documento_path: element.foto_documento_path || null,
       ultimo_pago: ultimoPago,
       consecutivoTramitado: isTramitada ? (localConsecutivos[invoiceIdStr] || 1) : 0,
+      ordenRuta: localOrdenRuta[invoiceIdStr] || Number(element.ordenRuta) || 0,
     };
   });
 
@@ -620,6 +631,31 @@ export const saveInvoice = async (invoices) => {
             );
           }
         }
+      }
+
+      // Cachear documentos castigados de toda la organización para bloqueo offline en Nueva Venta
+      await db.executeSql(
+        `CREATE TABLE IF NOT EXISTS castigados_cache (
+          documento TEXT PRIMARY KEY,
+          nombre TEXT,
+          apellido TEXT
+        )`
+      );
+      try {
+        const { data: castDocs, error: castErr } = await supabase.rpc('get_castigados_docs_org');
+        if (!castErr && Array.isArray(castDocs)) {
+          await db.executeSql(`DELETE FROM castigados_cache`);
+          for (const cd of castDocs) {
+            const docKey = (cd?.documento || '').trim();
+            if (!docKey) continue;
+            await db.executeSql(
+              `INSERT OR REPLACE INTO castigados_cache (documento, nombre, apellido) VALUES (?, ?, ?)`,
+              [docKey, cd.nombre || '', cd.apellido || '']
+            );
+          }
+        }
+      } catch (eCast) {
+        console.log('Error cacheando documentos castigados:', eCast);
       }
     } catch (ePaid) {
       console.log('Error cacheando clientes saldados:', ePaid);

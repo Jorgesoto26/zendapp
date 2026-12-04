@@ -107,6 +107,8 @@ export async function ensureDatabaseIntegrity(db) {
     await ensureColumnExists(db, 'facturas', 'tasa_interes', 'REAL');
     await ensureColumnExists(db, 'facturas', 'pago_adelantado', 'INTEGER');
     await ensureColumnExists(db, 'facturas', 'foto_documento_path', 'TEXT');
+    await ensureColumnExists(db, 'facturas', 'ordenRuta', 'INTEGER DEFAULT 0');
+    await ensureColumnExists(db, 'facturas', 'ordenRuta', 'INTEGER DEFAULT 0');
 
     // Asegurar columnas en clients
     await ensureColumnExists(db, 'clients', 'foto_documento_path', 'TEXT');
