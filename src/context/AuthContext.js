@@ -342,6 +342,12 @@ export function AuthProvider({ children }) {
     // 2. Marcar cierre de sesion persistente para evitar restauracion en offline
     try { await AsyncStorage.setItem('app_logged_out', 'true'); } catch {}
 
+    // 2b. Limpiar token FCM del usuario saliente para no recibir notificaciones ajenas
+    try {
+      const { clearFcmToken } = require('../services/notificationService');
+      await clearFcmToken();
+    } catch {}
+
     // 3. Cerrar sesion en cliente Supabase tanto local como remoto
     try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
     try { await supabase.auth.signOut(); } catch (e) { console.log("offline signOut:", e); }
@@ -391,6 +397,8 @@ export function AuthProvider({ children }) {
     billingConfig: billingStatus?.config || null,
     isReadOnly: billingStatus?.is_read_only === true,
     isSuspended: billingStatus?.is_suspended === true,
+    canCreateRoutes: billingStatus?.can_create_routes !== false,
+    todasSaldadas: billingStatus?.todas_saldadas !== false,
     refreshBillingStatus,
     isPinLocked,
     hasPin,

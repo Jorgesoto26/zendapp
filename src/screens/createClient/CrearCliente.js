@@ -42,6 +42,7 @@ import {
   parseMoneyToNumericByCurrency,
 } from '../../utils/currency';
 import { eventBus, EVENTS } from '../../utils/eventBus';
+import SaleAuthModal from './components/SaleAuthModal';
 import {
   capturePhotoFromCamera,
   pickPhotoFromGallery,
@@ -141,6 +142,8 @@ const CrearCliente = () => {
   const [searchRenewText, setSearchRenewText] = useState('');
   const [activePortfolioWarning, setActivePortfolioWarning] = useState(null);
   const [castigadoBlocked, setCastigadoBlocked] = useState(null);
+  const [saleAuthModal, setSaleAuthModal] = useState({ visible: false, saleParams: null });
+  const authBypassRef = useRef(null);
 
   useEffect(() => {
     Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -231,7 +234,7 @@ const CrearCliente = () => {
       let cachedPaid = [];
       try {
         cachedPaid = await getData(db, `SELECT id, nombre AS nombreUno, apellido AS apellidoUno, alias, documento, celular, direccion FROM paid_clients_cache`) || [];
-      } catch {}
+      } catch { }
       const mergedMap = new Map();
       for (const p of (paid || [])) mergedMap.set(String(p.id), p);
       for (const c of cachedPaid) {
@@ -272,7 +275,7 @@ const CrearCliente = () => {
             const cName = `${castRows[0].nombre || ''} ${castRows[0].apellido || ''}`.trim() || 'Este cliente';
             blockedInfo = { documento: cleanDoc, clientName: cName };
           }
-        } catch {}
+        } catch { }
 
         if (!blockedInfo) {
           try {
@@ -284,7 +287,7 @@ const CrearCliente = () => {
                 blockedInfo = { documento: cleanDoc, clientName: cName };
               }
             }
-          } catch {}
+          } catch { }
         }
 
         if (!active) return;
@@ -524,7 +527,8 @@ const CrearCliente = () => {
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (bypassAuth = false) => {
+    const isAuthorizedBypass = bypassAuth === true && authBypassRef.current !== null;
     if (isReadOnly) {
       appAlert(
         'Modo Solo Lectura',
@@ -560,12 +564,24 @@ const CrearCliente = () => {
 
     // Validacion de limite maximo de venta por usuario
     const maxVenta = parseFloat(profile?.dinero_max_venta) || 0;
-    if (maxVenta > 0 && montoNum > maxVenta) {
-      appAlert(
-        'Límite de venta excedido',
-        `El monto (${formatCurrency(montoNum, userCurrency)}) excede tu límite máximo permitido por venta (${formatCurrency(maxVenta, userCurrency)}).`
-      );
+    if (maxVenta > 0 && montoNum > maxVenta && !isAuthorizedBypass) {
+      setSaleAuthModal({
+        visible: true,
+        saleParams: {
+          vendedorId: userId,
+          documento: cleanDoc,
+          clienteNombre: `${formData.nombre || ''} ${formData.apellido || ''}`.trim(),
+          monto: montoNum,
+          maxVenta,
+          interes: quoteSummary?.tasaInteres ?? formData.tasaInteres,
+          numCuotas: quoteSummary?.numCuotas ?? formData.numCuotas,
+          currencyCode: userCurrency,
+        },
+      });
       return;
+    }
+    if (isAuthorizedBypass) {
+      authBypassRef.current = null;
     }
 
     // Validacion de limite maximo de cuotas por usuario
@@ -595,7 +611,7 @@ const CrearCliente = () => {
               clientName: `${castRows[0].nombre || ''} ${castRows[0].apellido || ''}`.trim() || 'Este cliente',
             };
           }
-        } catch {}
+        } catch { }
       }
       if (!blocked) {
         try {
@@ -609,7 +625,7 @@ const CrearCliente = () => {
               };
             }
           }
-        } catch {}
+        } catch { }
       }
       if (blocked) {
         setCastigadoBlocked(blocked);
@@ -619,7 +635,7 @@ const CrearCliente = () => {
         );
         return;
       }
-    } catch {}
+    } catch { }
 
     // Verificar si el cliente ya tiene cartera activa con saldo > 0
     try {
@@ -1508,6 +1524,18 @@ const CrearCliente = () => {
           </View>
         </View>
       </Modal>
+
+      {/* Modal de Autorización por Límite de Venta (Online / Token Offline) */}
+      <SaleAuthModal
+        visible={saleAuthModal.visible}
+        saleParams={saleAuthModal.saleParams}
+        onClose={() => setSaleAuthModal({ visible: false, saleParams: null })}
+        onAuthorized={(authData) => {
+          authBypassRef.current = authData;
+          setSaleAuthModal({ visible: false, saleParams: null });
+          handleSubmit(true);
+        }}
+      />
     </SafeAreaView>
   );
 };

@@ -41,7 +41,7 @@ export const createAdminUser = async (userData) => {
   } = userData;
 
   const rpcParams = {
-    p_email: email,
+    p_email: (email || '').toLowerCase().trim(),
     p_password: password,
     p_nombre: nombre,
     p_apellido: apellido,
@@ -169,6 +169,55 @@ export const toggleAdminUser = async (userId) => {
     p_user_id: userId,
   });
   if (error) throw new Error(error.message || 'Error al cambiar estado de usuario');
+  return data;
+};
+
+/**
+ * Valida que no exista otro usuario con ese mismo correo/usuario
+ */
+export const checkEmailAvailable = async (email) => {
+  await ensureAuthenticatedSession();
+  const cleanEmail = (email || '').toLowerCase().trim();
+  if (!cleanEmail) return false;
+  try {
+    const { data, error } = await supabase.rpc('admin_check_email_available', {
+      p_email: cleanEmail,
+    });
+    if (!error && data && typeof data.available === 'boolean') {
+      return data.available;
+    }
+  } catch {}
+  return true; // Si la RPC aún no existe, admin_create_user validará igualmente
+};
+
+/**
+ * Restablece / genera un nuevo PIN de 5 dígitos para un usuario subordinado
+ */
+export const resetAdminUserPin = async (userId, newPin) => {
+  await ensureAuthenticatedSession();
+  const cleanPin = String(newPin || '').trim();
+  if (!/^\d{5}$/.test(cleanPin)) {
+    throw new Error('El PIN debe tener exactamente 5 dígitos numéricos');
+  }
+
+  const { data, error } = await supabase.rpc('admin_reset_user_pin', {
+    p_user_id: userId,
+    p_new_pin: cleanPin,
+  });
+
+  if (error && error.message && error.message.includes('admin_reset_user_pin')) {
+    // Fallback a admin_update_user si la RPC dedicada aún no se ha desplegado
+    const fallback = await supabase.rpc('admin_update_user', {
+      p_user_id: userId,
+      p_password: cleanPin,
+    });
+    if (fallback.error) {
+      throw new Error(fallback.error.message || 'Error al restablecer el PIN');
+    }
+    return fallback.data;
+  }
+
+  if (error) throw new Error(error.message || 'Error al restablecer el PIN');
   return data;
 };
 

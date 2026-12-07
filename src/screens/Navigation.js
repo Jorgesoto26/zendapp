@@ -25,6 +25,14 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from '../i18n';
 import { zendapp } from '../theme/zendappTheme';
+import {
+  registerFcmToken,
+  setupNotificationListeners,
+  getPendingSaleAuthorizations,
+} from '../services/notificationService';
+import { eventBus, EVENTS } from '../utils/eventBus';
+import { supabase } from '../lib/supabase';
+import SaleAuthApprovalModal from './admin/components/SaleAuthApprovalModal';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -140,7 +148,63 @@ function MainTabs() {
 }
 
 function RootNavigator() {
-  const { session, loading, isSuspended, isPinLocked, hasPin } = useAuth();
+  const { session, loading, isSuspended, isPinLocked, hasPin, rol, userId } = useAuth();
+  const [pendingAuthRequest, setPendingAuthRequest] = React.useState(null);
+
+  React.useEffect(() => {
+    if (!session || isPinLocked) return;
+
+    registerFcmToken();
+    const unsubFcm = setupNotificationListeners();
+
+    const isAdmin = rol === 'admin' || rol === 'superadmin';
+    if (!isAdmin) {
+      return () => {
+        unsubFcm();
+      };
+    }
+
+    getPendingSaleAuthorizations().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        setPendingAuthRequest(list[0]);
+      }
+    });
+
+    const unsubBus = eventBus.on(EVENTS.SALE_AUTH_REQUEST_RECEIVED, (req) => {
+      if (req?.id) {
+        setPendingAuthRequest(req);
+      }
+    });
+
+    const channel = supabase
+      .channel(`admin_sale_auth_${userId || 'all'}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'sale_authorization_requests',
+        },
+        (payload) => {
+          const row = payload?.new;
+          if (row && row.estado === 'pendiente' && (!userId || row.admin_id === userId)) {
+            getPendingSaleAuthorizations().then((list) => {
+              const matched = list.find((item) => item.id === row.id) || row;
+              setPendingAuthRequest(matched);
+            });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      unsubFcm();
+      unsubBus();
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
+    };
+  }, [session, isPinLocked, rol, userId]);
 
   if (loading) {
     return (
@@ -157,22 +221,34 @@ function RootNavigator() {
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
-      {session ? (
-        isSuspended ? (
-          <Stack.Screen name="Suspended" component={SuspendedAccountScreen} />
+    <>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        {session ? (
+          isSuspended ? (
+            <Stack.Screen name="Suspended" component={SuspendedAccountScreen} />
+          ) : (
+            <>
+              <Stack.Screen name="Main" component={MainTabs} />
+              <Stack.Screen name="CreditDetail" component={CreditDetail} options={{ headerShown: false }} />
+              <Stack.Screen name="AdminCarteraDetalle" component={AdminCarteraDetalle} options={{ headerShown: false }} />
+              <Stack.Screen name="AdminCajaDetalle" component={AdminCajaDetalle} options={{ headerShown: false }} />
+            </>
+          )
         ) : (
-          <>
-            <Stack.Screen name="Main" component={MainTabs} />
-            <Stack.Screen name="CreditDetail" component={CreditDetail} options={{ headerShown: false }} />
-            <Stack.Screen name="AdminCarteraDetalle" component={AdminCarteraDetalle} options={{ headerShown: false }} />
-            <Stack.Screen name="AdminCajaDetalle" component={AdminCajaDetalle} options={{ headerShown: false }} />
-          </>
-        )
-      ) : (
-        <Stack.Screen name="Login" component={LoginScreen} />
-      )}
-    </Stack.Navigator>
+          <Stack.Screen name="Login" component={LoginScreen} />
+        )}
+      </Stack.Navigator>
+      <SaleAuthApprovalModal
+        visible={!!pendingAuthRequest}
+        request={pendingAuthRequest}
+        onClose={() => setPendingAuthRequest(null)}
+        onResponded={() => {
+          getPendingSaleAuthorizations().then((list) => {
+            setPendingAuthRequest(list.length > 0 ? list[0] : null);
+          });
+        }}
+      />
+    </>
   );
 }
 

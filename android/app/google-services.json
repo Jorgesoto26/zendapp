@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "931670742398",
+    "project_id": "zendapp-73ddf",
+    "storage_bucket": "zendapp-73ddf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:931670742398:android:34b97d2845bf3dc6968f2f",
+        "android_client_info": {
+          "package_name": "com.zendapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBiR6QrZ-JQwMAFw3lOR7KeOvCR4iYYQFw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
