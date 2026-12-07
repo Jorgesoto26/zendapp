@@ -1,5 +1,5 @@
 // src/screens/billing/SuspendedAccountScreen.js
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,11 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import Toast from 'react-native-toast-message';
 import { useAuth } from '../../context/AuthContext';
 import { confirmBillingPayment } from '../../services/billingService';
+import {
+  fetchCopExchangeRates,
+  convertFromCop,
+  formatConvertedCurrency,
+} from '../../services/currencyService';
 import { uploadEvidence } from '../../services/multimediaService';
 import { FormatMoneyDecimales } from '../../utils/utilities';
 import { zendapp } from '../../theme/zendappTheme';
@@ -31,6 +36,11 @@ export default function SuspendedAccountScreen() {
   const [confirming, setConfirming] = useState(false);
   const [showEvidenceViewer, setShowEvidenceViewer] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState(null);
+  const [exchangeRates, setExchangeRates] = useState({ rates: { COP: 1 }, updatedAt: null });
+
+  useEffect(() => {
+    fetchCopExchangeRates().then(setExchangeRates).catch(() => {});
+  }, []);
 
   const cuentasBancarias = React.useMemo(() => {
     const list = Array.isArray(billingStatus?.cuentas_bancarias)
@@ -69,6 +79,16 @@ export default function SuspendedAccountScreen() {
       : numRutas * Number(config.precio_por_ruta || 0));
   const isConfirmado = factura?.estado === 'confirmado_cliente';
   const isAdmin = rol === 'admin' || rol === 'superadmin';
+  const selectedCurrency = (selectedAccount?.moneda || 'COP').toUpperCase();
+  const precioRutaCop = Number(config.precio_por_ruta || 40000);
+  const convertedUnitPrice =
+    selectedCurrency !== 'COP'
+      ? convertFromCop(precioRutaCop, selectedCurrency, exchangeRates.rates)
+      : null;
+  const convertedTotal =
+    selectedCurrency !== 'COP'
+      ? convertFromCop(total, selectedCurrency, exchangeRates.rates)
+      : null;
 
   const handleCopyAccount = (acc) => {
     if (!acc) return;
@@ -212,7 +232,9 @@ export default function SuspendedAccountScreen() {
                     >
                       {acc.banco}
                     </Text>
-                    <Text style={{ fontSize: 10, color: '#667085' }}>{acc.tipo_cuenta}</Text>
+                    <Text style={{ fontSize: 10, color: '#667085' }}>
+                      {acc.tipo_cuenta} · {(acc.moneda || 'COP').toUpperCase()}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -220,31 +242,40 @@ export default function SuspendedAccountScreen() {
           )}
 
           {selectedAccount ? (
-            <View style={styles.accountBox}>
-              <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
-                <Text style={styles.bankName}>
-                  {selectedAccount.banco || '—'} · {selectedAccount.tipo_cuenta || '—'}
-                </Text>
-                <Text
-                  style={styles.accountNum}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
+            <View>
+              <View style={styles.accountBox}>
+                <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
+                  <Text style={styles.bankName}>
+                    {selectedAccount.banco || '—'} · {selectedAccount.tipo_cuenta || '—'} ({selectedCurrency})
+                  </Text>
+                  <Text
+                    style={styles.accountNum}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {selectedAccount.numero_cuenta || '—'}
+                  </Text>
+                  <Text style={styles.titularText}>
+                    {selectedAccount.titular_cuenta || '—'}{' '}
+                    {selectedAccount.nit_titular ? `(${selectedAccount.nit_titular})` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.copyBtn}
+                  onPress={() => handleCopyAccount(selectedAccount.numero_cuenta)}
+                  activeOpacity={0.7}
                 >
-                  {selectedAccount.numero_cuenta || '—'}
-                </Text>
-                <Text style={styles.titularText}>
-                  {selectedAccount.titular_cuenta || '—'}{' '}
-                  {selectedAccount.nit_titular ? `(${selectedAccount.nit_titular})` : ''}
-                </Text>
+                  <Icon name="copy" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
+                  <Text style={styles.copyBtnText}>{t('billing.copy')}</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                style={styles.copyBtn}
-                onPress={() => handleCopyAccount(selectedAccount.numero_cuenta)}
-                activeOpacity={0.7}
-              >
-                <Icon name="copy" size={13} color="#FFFFFF" style={{ marginRight: 5 }} />
-                <Text style={styles.copyBtnText}>{t('billing.copy')}</Text>
-              </TouchableOpacity>
+              {convertedUnitPrice !== null && (
+                <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: '#ECFDF5' }}>
+                  <Text style={{ fontSize: 11, color: '#065F46', fontWeight: '700' }}>
+                    Precio/ruta: {formatConvertedCurrency(convertedUnitPrice, selectedCurrency)} · Total: {formatConvertedCurrency(convertedTotal, selectedCurrency)}
+                  </Text>
+                </View>
+              )}
             </View>
           ) : null}
         </View>

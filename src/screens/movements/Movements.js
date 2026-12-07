@@ -46,6 +46,7 @@ import { pickImage } from '../../services/multimediaService';
 import UserHeaderBadge from '../../components/UserHeaderBadge';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
 import { useTranslation } from '../../i18n';
+import SaleAuthModal from '../createClient/components/SaleAuthModal';
 
 export default function MovementsScreen() {
   const navigation = useNavigation();
@@ -73,6 +74,8 @@ export default function MovementsScreen() {
   const [formEvidenceUri, setFormEvidenceUri] = useState(null);
   const [conceptModalVisible, setConceptModalVisible] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [gastoAuthModal, setGastoAuthModal] = useState({ visible: false, saleParams: null });
+  const gastoAuthBypassRef = React.useRef(null);
 
   // Visor de Evidencia y Comprobante
   const [evidenceViewUri, setEvidenceViewUri] = useState(null);
@@ -185,7 +188,8 @@ export default function MovementsScreen() {
   };
 
   // Creación limpia: coordenadas en latitud/longitud sin ensuciar la descripción
-  const handleCreate = async () => {
+  const handleCreate = async (bypassAuth = false) => {
+    const isAuthorizedBypass = bypassAuth === true && gastoAuthBypassRef.current !== null;
     const monto = parseMoneyToNumeric(formMonto);
     if (!monto || monto <= 0) return appAlert('Error', 'Monto inválido');
     if (!formDesc.trim()) return appAlert('Error', 'Descripción requerida');
@@ -194,11 +198,23 @@ export default function MovementsScreen() {
     // Validar límite de gasto / retiro
     const userCurrency = profile?.currency_code || 'COP';
     const maxGasto = parseFloat(profile?.dinero_max_gasto) || 0;
-    if (formTipo === 'retiro' && maxGasto > 0 && monto > maxGasto) {
-      return appAlert(
-        'Límite de gasto excedido',
-        `El monto (${FormatMoneyDecimales(monto, userCurrency)}) excede tu límite máximo permitido por gasto (${FormatMoneyDecimales(maxGasto, userCurrency)}).`
-      );
+    if ((formTipo === 'gasto' || formTipo === 'retiro') && maxGasto > 0 && monto > maxGasto && !isAuthorizedBypass) {
+      setModalVisible(false);
+      setGastoAuthModal({
+        visible: true,
+        saleParams: {
+          tipoOperacion: 'gasto',
+          vendedorId: userId,
+          descripcion: selectedConcept?.nombre || formDesc.trim(),
+          monto,
+          maxVenta: maxGasto,
+          currencyCode: userCurrency,
+        },
+      });
+      return;
+    }
+    if (isAuthorizedBypass) {
+      gastoAuthBypassRef.current = null;
     }
     setSaving(true);
     try {
@@ -1143,6 +1159,20 @@ export default function MovementsScreen() {
         visible={receiptModalVisible}
         onClose={() => setReceiptModalVisible(false)}
         receiptData={activeReceipt}
+      />
+
+      <SaleAuthModal
+        visible={gastoAuthModal.visible}
+        saleParams={gastoAuthModal.saleParams}
+        onClose={() => {
+          setGastoAuthModal({ visible: false, saleParams: null });
+          setModalVisible(true);
+        }}
+        onAuthorized={(authData) => {
+          gastoAuthBypassRef.current = authData;
+          setGastoAuthModal({ visible: false, saleParams: null });
+          handleCreate(true);
+        }}
       />
     </SafeAreaView>
   );

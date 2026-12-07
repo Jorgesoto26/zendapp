@@ -29,7 +29,7 @@ const formatFechaApertura = (dateStr) => {
   }
 };
 
-export const CajaCard = ({ caja, isMyCaja = false, onPress, onNavigateHierarchy }) => {
+export const CajaCard = ({ caja, isMyCaja = false, onPress, onNavigateHierarchy, onPressGenerateToken }) => {
   const { t } = useTranslation();
   const isOpen = caja.estado === 'abierta';
   const isAdmin = caja.rol_usuario === 'admin' || caja.rol_usuario === 'superadmin';
@@ -71,12 +71,25 @@ export const CajaCard = ({ caja, isMyCaja = false, onPress, onNavigateHierarchy 
           </View>
         </View>
 
-        {/* Estado badge */}
-        <View style={[styles.statusBadge, isOpen ? styles.statusBadgeOpen : styles.statusBadgeClosed]}>
-          <View style={[styles.statusDot, { backgroundColor: isOpen ? zendapp.colors.success : zendapp.colors.danger }]} />
-          <Text style={[styles.statusText, { color: isOpen ? zendapp.colors.success : zendapp.colors.danger }]}>
-            {isOpen ? t('cajas.open_upper') : t('cajas.closed_upper')}
-          </Text>
+        {/* Estado badge + Botón Token Offline para vendedores */}
+        <View style={styles.headerRightCol}>
+          {!isAdmin && onPressGenerateToken ? (
+            <TouchableOpacity
+              style={styles.tokenBadgeBtn}
+              onPress={() => onPressGenerateToken(caja)}
+              activeOpacity={0.65}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Icon name="key" size={10} color={zendapp.colors.primary} style={{ marginRight: 4 }} />
+              <Text style={styles.tokenBadgeText}>Token</Text>
+            </TouchableOpacity>
+          ) : null}
+          <View style={[styles.statusBadge, isOpen ? styles.statusBadgeOpen : styles.statusBadgeClosed]}>
+            <View style={[styles.statusDot, { backgroundColor: isOpen ? zendapp.colors.success : zendapp.colors.danger }]} />
+            <Text style={[styles.statusText, { color: isOpen ? zendapp.colors.success : zendapp.colors.danger }]}>
+              {isOpen ? t('cajas.open_upper') : t('cajas.closed_upper')}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -285,6 +298,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
+  },
+  headerRightCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tokenBadgeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  tokenBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: zendapp.colors.primary,
   },
   statusBadgeOpen: {
     backgroundColor: '#ECFDF5',

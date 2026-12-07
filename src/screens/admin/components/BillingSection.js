@@ -15,6 +15,11 @@ import Icon from 'react-native-vector-icons/FontAwesome';
 import Clipboard from '@react-native-clipboard/clipboard';
 import Toast from 'react-native-toast-message';
 import { getBillingStatus, confirmBillingPayment } from '../../../services/billingService';
+import {
+  fetchCopExchangeRates,
+  convertFromCop,
+  formatConvertedCurrency,
+} from '../../../services/currencyService';
 import { uploadEvidence } from '../../../services/multimediaService';
 import { FormatMoneyDecimales } from '../../../utils/utilities';
 import { zendapp } from '../../../theme/zendappTheme';
@@ -92,14 +97,17 @@ export default function BillingSection({ onRefreshGlobal }) {
   const [selectedAccountId, setSelectedAccountId] = useState(null);
   const [payMode, setPayMode] = useState('all'); // 'all' | 'custom'
   const [selectedRouteIds, setSelectedRouteIds] = useState([]);
+  const [exchangeRates, setExchangeRates] = useState({ rates: { COP: 1 }, updatedAt: null });
 
   const fetchStatus = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const data = refreshBillingStatus
-        ? await refreshBillingStatus()
-        : await getBillingStatus();
+      const [data, ratesData] = await Promise.all([
+        refreshBillingStatus ? refreshBillingStatus() : getBillingStatus(),
+        fetchCopExchangeRates(isSilent).catch(() => null),
+      ]);
       if (data) setBillingData(data);
+      if (ratesData) setExchangeRates(ratesData);
     } catch (e) {
       console.log('Error fetching billing status:', e);
     } finally {
@@ -271,6 +279,16 @@ export default function BillingSection({ onRefreshGlobal }) {
         ? Number(factura.total || 0)
         : numRutas * precioUnitario);
 
+  const selectedCurrency = (selectedAccount?.moneda || 'COP').toUpperCase();
+  const convertedUnitPrice =
+    selectedCurrency !== 'COP'
+      ? convertFromCop(precioUnitario, selectedCurrency, exchangeRates.rates)
+      : null;
+  const convertedTotal =
+    selectedCurrency !== 'COP'
+      ? convertFromCop(totalPagar, selectedCurrency, exchangeRates.rates)
+      : null;
+
   return (
     <ScrollView
       contentContainerStyle={styles.container}
@@ -335,7 +353,14 @@ export default function BillingSection({ onRefreshGlobal }) {
 
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>{t('billing.price_per_route')}</Text>
-            <Text style={styles.breakdownVal}>{FormatMoneyDecimales(precioUnitario, 'COP')}</Text>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.breakdownVal}>{FormatMoneyDecimales(precioUnitario, 'COP')}</Text>
+              {convertedUnitPrice !== null && (
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669', marginTop: 2 }}>
+                  ≈ {formatConvertedCurrency(convertedUnitPrice, selectedCurrency)}
+                </Text>
+              )}
+            </View>
           </View>
 
           <View style={styles.divider} />
@@ -344,7 +369,14 @@ export default function BillingSection({ onRefreshGlobal }) {
             <Text style={styles.totalLabel}>
               {factura ? t('billing.total_to_pay') : t('billing.estimated_total_next_cycle')}
             </Text>
-            <Text style={styles.totalVal}>{FormatMoneyDecimales(totalPagar, 'COP')}</Text>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.totalVal}>{FormatMoneyDecimales(totalPagar, 'COP')}</Text>
+              {convertedTotal !== null && (
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669', marginTop: 2 }}>
+                  ≈ {formatConvertedCurrency(convertedTotal, selectedCurrency)}
+                </Text>
+              )}
+            </View>
           </View>
 
           <View style={styles.dateRow}>
@@ -563,7 +595,7 @@ export default function BillingSection({ onRefreshGlobal }) {
                     {acc.banco}
                   </Text>
                   <Text style={{ fontSize: 10, color: '#667085', marginTop: 1 }}>
-                    {acc.tipo_cuenta}
+                    {acc.tipo_cuenta} · {(acc.moneda || 'COP').toUpperCase()}
                   </Text>
                 </TouchableOpacity>
               );
@@ -580,8 +612,21 @@ export default function BillingSection({ onRefreshGlobal }) {
 
             <View style={styles.bankRow}>
               <Text style={styles.bankLabel}>{t('billing.account_type')}:</Text>
-              <Text style={styles.bankVal}>{selectedAccount.tipo_cuenta || '—'}</Text>
+              <Text style={styles.bankVal}>
+                {selectedAccount.tipo_cuenta || '—'} ({selectedCurrency})
+              </Text>
             </View>
+
+            {convertedUnitPrice !== null && (
+              <View style={[styles.bankRow, { backgroundColor: '#ECFDF5', padding: 8, borderRadius: 8, marginBottom: 6 }]}>
+                <Text style={[styles.bankLabel, { color: '#065F46', fontWeight: '700' }]}>
+                  Equivalente en {selectedCurrency}:
+                </Text>
+                <Text style={[styles.bankVal, { color: '#059669', fontWeight: '800' }]}>
+                  {formatConvertedCurrency(convertedTotal, selectedCurrency)}
+                </Text>
+              </View>
+            )}
 
             {/* Fila destacada con botón Copiar */}
             <View style={styles.accountHighlight}>

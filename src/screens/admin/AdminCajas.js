@@ -33,6 +33,7 @@ import { getDeviceTimezone } from '../../services/cajaService';
 import { FormatMoneyDecimales } from '../../utils/utilities';
 import { CajaCard } from './components/CajaCard';
 import { HierarchyBreadcrumb } from './components/HierarchyBreadcrumb';
+import OfflineTokenModal from './components/OfflineTokenModal';
 import LogoutConfirmModal from '../../components/LogoutConfirmModal';
 import { SkeletonList, SkeletonCarteraCard } from '../../components/Skeleton';
 import { eventBus, EVENTS } from '../../utils/eventBus';
@@ -105,6 +106,7 @@ export default function AdminCajas() {
   const [showLogout, setShowLogout] = useState(false);
   const [adminOpenCount, setAdminOpenCount] = useState(0);
   const [adminOpenCajas, setAdminOpenCajas] = useState([]);
+  const [tokenModalCaja, setTokenModalCaja] = useState(null);
 
   useEffect(() => {
     if (userId) {
@@ -512,6 +514,7 @@ export default function AdminCajas() {
               isMyCaja={item.usuario_id === currentParentId}
               onPress={handleSelectCaja}
               onNavigateHierarchy={handleNavigateHierarchy}
+              onPressGenerateToken={(cajaItem) => setTokenModalCaja(cajaItem)}
             />
           )}
           contentContainerStyle={styles.listContent}
@@ -625,6 +628,12 @@ export default function AdminCajas() {
         visible={showLogout}
         onClose={() => setShowLogout(false)}
         onConfirm={signOut}
+      />
+
+      <OfflineTokenModal
+        visible={!!tokenModalCaja}
+        onClose={() => setTokenModalCaja(null)}
+        caja={tokenModalCaja}
       />
     </SafeAreaView>
   );

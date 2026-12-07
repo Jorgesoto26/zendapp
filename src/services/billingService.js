@@ -19,6 +19,26 @@ export const getBillingStatus = async () => {
     const { data, error } = await supabase.rpc('billing_get_organization_status');
 
     if (!error && data && !data.error) {
+      if (
+        Array.isArray(data.cuentas_bancarias) &&
+        data.cuentas_bancarias.some((acc) => !acc.moneda)
+      ) {
+        try {
+          const { data: accCurrencies } = await supabase
+            .from('billing_bank_accounts')
+            .select('id, moneda')
+            .eq('activo', true);
+          if (Array.isArray(accCurrencies)) {
+            const currencyMap = Object.fromEntries(
+              accCurrencies.map((a) => [a.id, a.moneda || 'COP'])
+            );
+            data.cuentas_bancarias = data.cuentas_bancarias.map((acc) => ({
+              ...acc,
+              moneda: acc.moneda || currencyMap[acc.id] || 'COP',
+            }));
+          }
+        } catch {}
+      }
       try {
         await AsyncStorage.setItem(CACHE_KEY_BILLING, JSON.stringify(data));
         if (data.config) {
@@ -104,7 +124,7 @@ export const getBillingStatus = async () => {
         try {
           const { data: accountsList } = await supabase
             .from('billing_bank_accounts')
-            .select('id, banco, tipo_cuenta, numero_cuenta, titular_cuenta, nit_titular, activo, orden')
+            .select('id, banco, tipo_cuenta, numero_cuenta, titular_cuenta, nit_titular, moneda, activo, orden')
             .eq('activo', true)
             .order('orden', { ascending: true })
             .order('created_at', { ascending: true });
