@@ -221,11 +221,17 @@ export default function SuspendedAccountScreen() {
 
           {selectedAccount ? (
             <View style={styles.accountBox}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
                 <Text style={styles.bankName}>
                   {selectedAccount.banco || '—'} · {selectedAccount.tipo_cuenta || '—'}
                 </Text>
-                <Text style={styles.accountNum}>{selectedAccount.numero_cuenta || '—'}</Text>
+                <Text
+                  style={styles.accountNum}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {selectedAccount.numero_cuenta || '—'}
+                </Text>
                 <Text style={styles.titularText}>
                   {selectedAccount.titular_cuenta || '—'}{' '}
                   {selectedAccount.nit_titular ? `(${selectedAccount.nit_titular})` : ''}

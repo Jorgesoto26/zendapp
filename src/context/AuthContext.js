@@ -391,6 +391,8 @@ export function AuthProvider({ children }) {
     billingConfig: billingStatus?.config || null,
     isReadOnly: billingStatus?.is_read_only === true,
     isSuspended: billingStatus?.is_suspended === true,
+    canCreateRoutes: billingStatus?.can_create_routes !== false,
+    todasSaldadas: billingStatus?.todas_saldadas !== false,
     refreshBillingStatus,
     isPinLocked,
     hasPin,

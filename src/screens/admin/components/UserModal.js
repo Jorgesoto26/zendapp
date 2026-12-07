@@ -33,14 +33,19 @@ import {
 import { getDbConnection } from '../../../database/db';
 import { appAlert } from '../../../components/AppAlert';
 import { useTranslation } from '../../../i18n';
+import { checkEmailAvailable, resetAdminUserPin } from '../../../services/adminService';
+import GeneratedPinModal from './GeneratedPinModal';
 
-export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
+const generateFiveDigitPin = () => String(Math.floor(10000 + Math.random() * 90000));
+
+export const UserModal = ({ visible, onClose, onSave, editingUser = null, existingUsers = [] }) => {
   const { t } = useTranslation();
   const isEditing = !!editingUser;
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [rol, setRol] = useState('vendedor');
+  const [resettingPin, setResettingPin] = useState(false);
+  const [resetPinModal, setResetPinModal] = useState({ visible: false, pin: '', email: '' });
 
   // Configuración territorial progresiva
   const [countryId, setCountryId] = useState('CO');
@@ -106,7 +111,6 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
   useEffect(() => {
     if (editingUser) {
       setEmail(editingUser.email || '');
-      setPassword('');
       setRol(editingUser.rol || 'vendedor');
 
       const initialCountry = editingUser.country_id || 'CO';
@@ -127,7 +131,6 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
       setSaldoInicialCaja('');
     } else {
       setEmail('');
-      setPassword('');
       setRol('vendedor');
 
       // Default Colombia
@@ -320,20 +323,42 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
 
   const divisionLabelName = countryId === 'CL' ? 'Región' : countryId === 'MX' ? 'Estado' : 'Departamento';
 
-  const handleSave = async () => {
-    const cleanEmail = email.trim();
-    const cleanPin = password.trim();
+  const handleRequestNewPin = () => {
+    if (!editingUser?.id || resettingPin) return;
+    appAlert(
+      'Generar nuevo PIN',
+      `¿Estás seguro de generar un nuevo PIN de acceso para ${email || 'este usuario'}? El PIN anterior dejará de funcionar.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Sí, generar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setResettingPin(true);
+              const newPin = generateFiveDigitPin();
+              await resetAdminUserPin(editingUser.id, newPin);
+              setResetPinModal({
+                visible: true,
+                pin: newPin,
+                email: email || editingUser.email || '',
+              });
+            } catch (err) {
+              appAlert('Error', err.message || 'No se pudo generar el nuevo PIN');
+            } finally {
+              setResettingPin(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
-    if (!isEditing && (!cleanEmail || !cleanPin)) {
-      appAlert('Datos requeridos', 'El correo/usuario y el PIN de 5 dígitos son obligatorios para crear un usuario');
-      return;
-    }
-    if (!isEditing && !/^\d{5}$/.test(cleanPin)) {
-      appAlert('PIN inválido', 'El PIN de acceso debe tener exactamente 5 dígitos numéricos');
-      return;
-    }
-    if (isEditing && cleanPin.length > 0 && !/^\d{5}$/.test(cleanPin)) {
-      appAlert('PIN inválido', 'El nuevo PIN debe tener exactamente 5 dígitos numéricos');
+  const handleSave = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!isEditing && !cleanEmail) {
+      appAlert('Datos requeridos', 'El correo o usuario es obligatorio para crear un usuario');
       return;
     }
 
@@ -344,11 +369,28 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
 
     setLoading(true);
     try {
+      if (!isEditing) {
+        const existsLocally = Array.isArray(existingUsers) && existingUsers.some(
+          (u) => (u.email || '').trim().toLowerCase() === cleanEmail
+        );
+        if (existsLocally) {
+          appAlert('Usuario existente', 'Ya existe un usuario con ese correo o nombre de usuario en tu organización.');
+          return;
+        }
+        const isAvailable = await checkEmailAvailable(cleanEmail);
+        if (!isAvailable) {
+          appAlert('Usuario existente', 'Ya existe un usuario registrado con ese correo o nombre de usuario.');
+          return;
+        }
+      }
+
+      const autoPin = !isEditing ? generateFiveDigitPin() : '';
+
       await onSave({
         nombre: derivedNombre,
         apellido: derivedApellido,
         email: cleanEmail,
-        password: cleanPin || '',
+        password: autoPin,
         rol,
         country_id: countryId,
         administrative_division_id: divisionId || null,
@@ -537,17 +579,11 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
                   />
                 </View>
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>PIN de Acceso (5 dígitos) *</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={password}
-                    onChangeText={(val) => setPassword(val.replace(/[^0-9]/g, '').slice(0, 5))}
-                    keyboardType="numeric"
-                    maxLength={5}
-                    placeholder="Ej. 12345"
-                    placeholderTextColor={apple.colors.tertiaryLabel}
-                  />
+                <View style={styles.autoPinNote}>
+                  <Icon name="key" size={13} color="#026AA2" style={{ marginRight: 7 }} />
+                  <Text style={styles.autoPinNoteText}>
+                    Al crear el usuario se generará automáticamente un PIN de 5 dígitos para compartirlo.
+                  </Text>
                 </View>
               </>
             ) : (
@@ -562,16 +598,20 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Nuevo PIN de 5 dígitos (opcional)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={password}
-                    onChangeText={(val) => setPassword(val.replace(/[^0-9]/g, '').slice(0, 5))}
-                    keyboardType="numeric"
-                    maxLength={5}
-                    placeholder="Dejar vacío para conservar actual"
-                    placeholderTextColor={apple.colors.tertiaryLabel}
-                  />
+                  <Text style={styles.label}>Seguridad de Acceso</Text>
+                  <TouchableOpacity
+                    style={[styles.resetPinBtn, resettingPin && { opacity: 0.7 }]}
+                    onPress={handleRequestNewPin}
+                    disabled={resettingPin}
+                    activeOpacity={0.8}
+                  >
+                    {resettingPin ? (
+                      <ActivityIndicator size="small" color={zendapp.colors.primary} style={{ marginRight: 8 }} />
+                    ) : (
+                      <Icon name="refresh" size={14} color={zendapp.colors.primary} style={{ marginRight: 8 }} />
+                    )}
+                    <Text style={styles.resetPinBtnText}>Generar nuevo PIN</Text>
+                  </TouchableOpacity>
                 </View>
               </>
             )}
@@ -829,6 +869,15 @@ export const UserModal = ({ visible, onClose, onSave, editingUser = null }) => {
           </View>
         </View>
       </Modal>
+
+      <GeneratedPinModal
+        visible={resetPinModal.visible}
+        onClose={() => setResetPinModal({ visible: false, pin: '', email: '' })}
+        title="Nuevo PIN generado"
+        subtitle="El PIN anterior fue reemplazado. Copia y comparte este nuevo PIN con el usuario."
+        email={resetPinModal.email}
+        pin={resetPinModal.pin}
+      />
     </Modal>
   );
 };
@@ -1246,5 +1295,37 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  autoPinNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 14,
+  },
+  autoPinNoteText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#026AA2',
+    lineHeight: 16,
+  },
+  resetPinBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    height: 44,
+  },
+  resetPinBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: zendapp.colors.primary,
   },
 });

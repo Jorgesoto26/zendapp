@@ -34,6 +34,7 @@ import {
 } from '../../services/adminService';
 import { UserCard } from './components/UserCard';
 import { UserModal } from './components/UserModal';
+import GeneratedPinModal from './components/GeneratedPinModal';
 import OrganizationModal from './components/OrganizationModal';
 import { HierarchyBreadcrumb } from './components/HierarchyBreadcrumb';
 import BillingAlertBanner from '../../components/BillingAlertBanner';
@@ -41,7 +42,7 @@ import { useTranslation } from '../../i18n';
 
 export default function AdminUsuarios() {
   const { t } = useTranslation();
-  const { userId, signOut, isReadOnly, refreshBillingStatus } = useAuth();
+  const { userId, signOut, isReadOnly, canCreateRoutes, refreshBillingStatus } = useAuth();
   const [hierarchyStack, setHierarchyStack] = useState([{ id: userId, name: 'Mi Equipo' }]);
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
@@ -58,6 +59,7 @@ export default function AdminUsuarios() {
   const [modalVisible, setModalVisible] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [orgModalVisible, setOrgModalVisible] = useState(false);
+  const [createdPinModal, setCreatedPinModal] = useState({ visible: false, email: '', pin: '' });
 
   useEffect(() => {
     if (userId) {
@@ -149,6 +151,12 @@ export default function AdminUsuarios() {
         'No es posible crear nuevos usuarios o rutas mientras la suscripción mensual esté vencida. Realiza el pago en la sección Reportes > Facturación.'
       );
     }
+    if (!canCreateRoutes) {
+      return appAlert(
+        'Rutas pendientes de pago',
+        'No se permite crear nuevas rutas hasta quedar todas las rutas actuales saldadas en Reportes > Facturación.'
+      );
+    }
     setEditingUser(null);
     setModalVisible(true);
   };
@@ -172,6 +180,7 @@ export default function AdminUsuarios() {
         `Usuario ${res.activo ? 'habilitado' : 'inhabilitado'} correctamente`
       );
       loadUsers();
+      refreshBillingStatus?.();
     } catch (err) {
       appAlert('Error', err.message);
     }
@@ -180,6 +189,12 @@ export default function AdminUsuarios() {
   const handleSaveUser = async (formData) => {
     if (isReadOnly) {
       return appAlert('Modo Solo Lectura', 'Operación no permitida en modo solo lectura por pago pendiente de suscripción.');
+    }
+    if (!editingUser && (formData?.rol || 'vendedor') === 'vendedor' && !canCreateRoutes) {
+      return appAlert(
+        'Rutas pendientes de pago',
+        'No se permite crear nuevas rutas hasta quedar todas las rutas actuales saldadas en Reportes > Facturación.'
+      );
     }
     try {
       if (editingUser) {
@@ -191,12 +206,22 @@ export default function AdminUsuarios() {
           superior_id: hierarchyStack.length > 1 ? hierarchyStack[hierarchyStack.length - 1].id : null,
         };
         await createAdminUser(payload);
-        appAlert('Éxito', 'Usuario creado exitosamente');
+        setCreatedPinModal({
+          visible: true,
+          email: payload.email || '',
+          pin: payload.password || '',
+        });
       }
       loadUsers();
+      refreshBillingStatus?.();
     } catch (err) {
       console.log('Error guardando usuario:', err);
-      appAlert('Error', err.message);
+      const msg = err?.message || 'Error al guardar usuario';
+      if (msg.includes('EMAIL_ALREADY_EXISTS')) {
+        appAlert('Usuario existente', 'Ya existe un usuario registrado con ese correo o nombre de usuario.');
+      } else {
+        appAlert('Error', msg);
+      }
     }
   };
 
@@ -320,6 +345,15 @@ export default function AdminUsuarios() {
         onClose={() => setModalVisible(false)}
         onSave={handleSaveUser}
         editingUser={editingUser}
+        existingUsers={users}
+      />
+      <GeneratedPinModal
+        visible={createdPinModal.visible}
+        onClose={() => setCreatedPinModal({ visible: false, email: '', pin: '' })}
+        title="Usuario creado exitosamente"
+        subtitle="Comparte este PIN de acceso con tu usuario para que pueda iniciar sesión."
+        email={createdPinModal.email}
+        pin={createdPinModal.pin}
       />
       <OrganizationModal
         visible={orgModalVisible}

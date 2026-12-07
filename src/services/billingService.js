@@ -167,11 +167,17 @@ export const getBillingStatus = async () => {
     billing_status: 'al_dia',
     is_read_only: false,
     is_suspended: false,
+    can_create_routes: true,
+    todas_saldadas: true,
     dias_para_pago: 28,
     dias_mora: 0,
     dias_para_bloqueo: 18,
     num_rutas_activas: 0,
+    rutas_pagadas: 0,
+    rutas_en_revision: 0,
+    rutas_pendientes: 0,
     total_estimado: 0,
+    rutas: [],
     config: cachedConfig || {
       banco: 'Bancolombia',
       tipo_cuenta: 'Ahorros',
@@ -213,7 +219,8 @@ export const confirmBillingPayment = async (
   invoiceId,
   referencia = '',
   comprobanteUrl = null,
-  cuentaBancariaId = null
+  cuentaBancariaId = null,
+  vendedoresIds = null
 ) => {
   await ensureAuthenticatedSession();
   const rpcParams = {
@@ -224,15 +231,26 @@ export const confirmBillingPayment = async (
   if (cuentaBancariaId) {
     rpcParams.p_cuenta_bancaria_id = cuentaBancariaId;
   }
+  if (Array.isArray(vendedoresIds) && vendedoresIds.length > 0) {
+    rpcParams.p_vendedores_ids = vendedoresIds;
+  }
 
   let { data, error } = await supabase.rpc('billing_confirmar_pago', rpcParams);
 
-  // Fallback si la BD aún tiene la firma anterior de 3 parámetros
-  if (error && error.message && error.message.includes('billing_confirmar_pago') && cuentaBancariaId) {
-    delete rpcParams.p_cuenta_bancaria_id;
-    const retry = await supabase.rpc('billing_confirmar_pago', rpcParams);
-    data = retry.data;
-    error = retry.error;
+  // Fallback si la BD aún tiene la firma anterior sin p_vendedores_ids o sin p_cuenta_bancaria_id
+  if (error && error.message && error.message.includes('billing_confirmar_pago')) {
+    if (rpcParams.p_vendedores_ids) {
+      delete rpcParams.p_vendedores_ids;
+      const retry1 = await supabase.rpc('billing_confirmar_pago', rpcParams);
+      data = retry1.data;
+      error = retry1.error;
+    }
+    if (error && error.message && error.message.includes('billing_confirmar_pago') && rpcParams.p_cuenta_bancaria_id) {
+      delete rpcParams.p_cuenta_bancaria_id;
+      const retry2 = await supabase.rpc('billing_confirmar_pago', rpcParams);
+      data = retry2.data;
+      error = retry2.error;
+    }
   }
 
   if (error) {
@@ -243,10 +261,10 @@ export const confirmBillingPayment = async (
     throw new Error(data.error || 'No se pudo confirmar el pago');
   }
 
-  // Actualizar estado en caché local a en_revision
+  // Actualizar estado en caché local si no es pago parcial
   try {
     const cached = await AsyncStorage.getItem(CACHE_KEY_BILLING);
-    if (cached) {
+    if (cached && !data?.es_pago_parcial) {
       const parsed = JSON.parse(cached);
       parsed.billing_status = 'en_revision';
       if (parsed.factura_actual) {

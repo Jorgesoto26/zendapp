@@ -90,6 +90,8 @@ export default function BillingSection({ onRefreshGlobal }) {
   const [confirming, setConfirming] = useState(false);
   const [showEvidenceViewer, setShowEvidenceViewer] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState(null);
+  const [payMode, setPayMode] = useState('all'); // 'all' | 'custom'
+  const [selectedRouteIds, setSelectedRouteIds] = useState([]);
 
   const fetchStatus = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
@@ -145,10 +147,40 @@ export default function BillingSection({ onRefreshGlobal }) {
     });
   };
 
+  const rutas = React.useMemo(
+    () => (Array.isArray(billingData?.rutas) ? billingData.rutas : []),
+    [billingData?.rutas]
+  );
+
+  const pendingRoutes = React.useMemo(
+    () => rutas.filter((r) => r.estado_pago === 'pendiente'),
+    [rutas]
+  );
+
+  useEffect(() => {
+    setSelectedRouteIds((prev) =>
+      prev.filter((id) => pendingRoutes.some((r) => r.id === id))
+    );
+  }, [pendingRoutes]);
+
+  const toggleRouteSelection = (routeId) => {
+    setSelectedRouteIds((prev) =>
+      prev.includes(routeId) ? prev.filter((id) => id !== routeId) : [...prev, routeId]
+    );
+  };
+
   const handleConfirmPayment = async () => {
     const factura = billingData?.factura_actual;
     if (!factura?.id) {
       appAlert(t('common.error'), 'No invoice found.');
+      return;
+    }
+
+    if (payMode === 'custom' && selectedRouteIds.length === 0) {
+      appAlert(
+        'Selección requerida',
+        'Debes seleccionar al menos una ruta pendiente para reportar el pago.'
+      );
       return;
     }
 
@@ -184,17 +216,21 @@ export default function BillingSection({ onRefreshGlobal }) {
       const cuentaResumen = selectedAccount
         ? `Transferencia a ${selectedAccount.banco} (${selectedAccount.numero_cuenta})`
         : 'Evidencia adjunta';
+      const vendedoresToPay = payMode === 'custom' ? selectedRouteIds : null;
       await confirmBillingPayment(
         factura.id,
         cuentaResumen,
         comprobanteUrl,
-        selectedAccount?.id || null
+        selectedAccount?.id || null,
+        vendedoresToPay
       );
       appAlert(
         t('billing.voucher_sent'),
         t('billing.voucher_sent_msg')
       );
       setEvidence(null);
+      setPayMode('all');
+      setSelectedRouteIds([]);
       await fetchStatus(true);
       if (onRefreshGlobal) onRefreshGlobal();
     } catch (err) {
@@ -220,12 +256,20 @@ export default function BillingSection({ onRefreshGlobal }) {
   const isPagado = factura?.estado === 'pagado';
   const diaFacturacion = config.dia_facturacion || 28;
   const precioUnitario = Number(config.precio_por_ruta || 0);
-  const numRutas = factura
-    ? Number(factura.num_vendedores || 0)
-    : Number(billingData?.num_rutas_activas || 0);
-  const totalPagar = factura
-    ? Number(factura.total || 0)
-    : (billingData?.total_estimado != null ? Number(billingData.total_estimado) : numRutas * precioUnitario);
+  const rutasPagadasCount = Number(billingData?.rutas_pagadas ?? 0);
+  const rutasRevisionCount = Number(billingData?.rutas_en_revision ?? 0);
+  const hasPartialStatus = rutasPagadasCount > 0 || rutasRevisionCount > 0;
+  const basePendingCount = pendingRoutes.length > 0
+    ? pendingRoutes.length
+    : (factura ? Number(factura.num_vendedores || 0) : Number(billingData?.num_rutas_activas || 0));
+  const numRutas = !isPagado && !isConfirmado && payMode === 'custom'
+    ? selectedRouteIds.length
+    : basePendingCount;
+  const totalPagar = !isPagado && !isConfirmado && payMode === 'custom'
+    ? selectedRouteIds.length * precioUnitario
+    : (factura && !hasPartialStatus
+        ? Number(factura.total || 0)
+        : numRutas * precioUnitario);
 
   return (
     <ScrollView
@@ -269,13 +313,25 @@ export default function BillingSection({ onRefreshGlobal }) {
         {/* Desglose */}
         <View style={styles.breakdown}>
           <View style={styles.breakdownRow}>
-            <Text style={styles.breakdownLabel}>{t('billing.active_routes')}</Text>
+            <Text style={styles.breakdownLabel}>
+              {!isPagado && !isConfirmado && payMode === 'custom'
+                ? 'Rutas seleccionadas'
+                : t('billing.active_routes')}
+            </Text>
             <Text style={styles.breakdownVal}>
               {numRutas === 1
                 ? t('billing.vendors_count_one', { count: numRutas })
                 : t('billing.vendors_count_many', { count: numRutas })}
             </Text>
           </View>
+
+          {hasPartialStatus && (
+            <View style={styles.partialStatusRow}>
+              <Text style={styles.partialStatusText}>
+                {`Pagadas: ${rutasPagadasCount} · En revisión: ${rutasRevisionCount} · Pendientes: ${pendingRoutes.length}`}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>{t('billing.price_per_route')}</Text>
@@ -301,6 +357,152 @@ export default function BillingSection({ onRefreshGlobal }) {
             </Text>
           </View>
         </View>
+
+        {/* Selector de Rutas a Pagar */}
+        {!isPagado && !isConfirmado && pendingRoutes.length > 0 && (
+          <View style={styles.routeModeBox}>
+            <Text style={styles.routeModeTitle}>¿Qué rutas deseas pagar?</Text>
+            <View style={styles.routeModeTabs}>
+              <TouchableOpacity
+                style={[styles.routeModeTab, payMode === 'all' && styles.routeModeTabActive]}
+                onPress={() => setPayMode('all')}
+                activeOpacity={0.75}
+              >
+                <Icon
+                  name={payMode === 'all' ? 'dot-circle-o' : 'circle-o'}
+                  size={13}
+                  color={payMode === 'all' ? zendapp.colors.primary : '#667085'}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.routeModeTabText, payMode === 'all' && styles.routeModeTabTextActive]}>
+                  {`Pagar todas (${pendingRoutes.length})`}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.routeModeTab, payMode === 'custom' && styles.routeModeTabActive]}
+                onPress={() => setPayMode('custom')}
+                activeOpacity={0.75}
+              >
+                <Icon
+                  name={payMode === 'custom' ? 'dot-circle-o' : 'circle-o'}
+                  size={13}
+                  color={payMode === 'custom' ? zendapp.colors.primary : '#667085'}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.routeModeTabText, payMode === 'custom' && styles.routeModeTabTextActive]}>
+                  Elegir rutas
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {payMode === 'custom' && (
+              <View style={styles.routePickerWrap}>
+                <View style={styles.routePickerHeader}>
+                  <Text style={styles.routePickerHint}>
+                    {`${selectedRouteIds.length} de ${pendingRoutes.length} seleccionadas`}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setSelectedRouteIds(
+                        selectedRouteIds.length === pendingRoutes.length
+                          ? []
+                          : pendingRoutes.map((r) => r.id)
+                      )
+                    }
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Text style={styles.routePickerToggleAll}>
+                      {selectedRouteIds.length === pendingRoutes.length ? 'Limpiar' : 'Seleccionar todas'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  style={styles.routePickerList}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={true}
+                >
+                  {rutas.map((ruta) => {
+                    const isPending = ruta.estado_pago === 'pendiente';
+                    const isSelected = selectedRouteIds.includes(ruta.id);
+                    return (
+                      <TouchableOpacity
+                        key={ruta.id}
+                        style={[
+                          styles.routeItem,
+                          isSelected && styles.routeItemSelected,
+                          !isPending && styles.routeItemDisabled,
+                        ]}
+                        onPress={() => isPending && toggleRouteSelection(ruta.id)}
+                        disabled={!isPending}
+                        activeOpacity={0.75}
+                      >
+                        <Icon
+                          name={
+                            !isPending
+                              ? 'check-circle'
+                              : isSelected
+                              ? 'check-square'
+                              : 'square-o'
+                          }
+                          size={16}
+                          color={
+                            !isPending
+                              ? ruta.estado_pago === 'pagado'
+                                ? '#16A34A'
+                                : '#D97706'
+                              : isSelected
+                              ? zendapp.colors.primary
+                              : '#98A2B3'
+                          }
+                          style={{ marginRight: 10 }}
+                        />
+                        <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+                          <Text style={styles.routeItemName} numberOfLines={1}>
+                            {ruta.nombre_completo || ruta.email}
+                          </Text>
+                          {ruta.email ? (
+                            <Text style={styles.routeItemEmail} numberOfLines={1}>
+                              {ruta.email}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {isPending ? (
+                          <Text style={styles.routeItemPrice}>
+                            {FormatMoneyDecimales(precioUnitario, 'COP')}
+                          </Text>
+                        ) : (
+                          <View
+                            style={[
+                              styles.routeStatusPill,
+                              {
+                                backgroundColor:
+                                  ruta.estado_pago === 'pagado' ? '#ECFDF5' : '#FEF3C7',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.routeStatusPillText,
+                                {
+                                  color:
+                                    ruta.estado_pago === 'pagado' ? '#16A34A' : '#B45309',
+                                },
+                              ]}
+                            >
+                              {ruta.estado_pago === 'pagado' ? 'Pagada' : 'En revisión'}
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Nota informativa de la regla de nuevos vendedores */}
         <View style={styles.ruleNote}>
@@ -383,9 +585,15 @@ export default function BillingSection({ onRefreshGlobal }) {
 
             {/* Fila destacada con botón Copiar */}
             <View style={styles.accountHighlight}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
                 <Text style={styles.accountLabel}>{t('billing.account_number_upper')}</Text>
-                <Text style={styles.accountNumber}>{selectedAccount.numero_cuenta || '—'}</Text>
+                <Text
+                  style={styles.accountNumber}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {selectedAccount.numero_cuenta || '—'}
+                </Text>
               </View>
               {selectedAccount.numero_cuenta ? (
                 <TouchableOpacity
@@ -417,7 +625,7 @@ export default function BillingSection({ onRefreshGlobal }) {
       </View>
 
       {/* 3. Acción de Confirmación de Pago */}
-      {isPagado ? (
+      {isPagado || (Number(billingData?.num_rutas_activas ?? 0) === 0 && totalPagar <= 0) ? (
         <View style={[styles.card, styles.cardSuccess]}>
           <Icon name="check-circle" size={24} color="#16A34A" style={{ marginBottom: 6 }} />
           <Text style={styles.successTitle}>{t('billing.subscription_up_to_date')}</Text>
@@ -458,7 +666,10 @@ export default function BillingSection({ onRefreshGlobal }) {
           />
 
           <TouchableOpacity
-            style={[styles.confirmBtn, (confirming || !evidence) && { opacity: 0.7 }]}
+            style={[
+              styles.confirmBtn,
+              (confirming || !evidence || (payMode === 'custom' && selectedRouteIds.length === 0)) && { opacity: 0.7 },
+            ]}
             onPress={handleConfirmPayment}
             disabled={confirming}
             activeOpacity={0.8}
@@ -610,6 +821,127 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 12,
     color: '#667085',
+  },
+  partialStatusRow: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  partialStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#92400E',
+  },
+  routeModeBox: {
+    marginTop: 12,
+    backgroundColor: '#F8F9FA',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#EAECF0',
+  },
+  routeModeTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D2939',
+    marginBottom: 8,
+  },
+  routeModeTabs: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  routeModeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#D0D5DD',
+    backgroundColor: '#FFFFFF',
+  },
+  routeModeTabActive: {
+    borderColor: zendapp.colors.primary,
+    backgroundColor: '#FEF2F2',
+  },
+  routeModeTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475467',
+  },
+  routeModeTabTextActive: {
+    color: zendapp.colors.primary,
+    fontWeight: '700',
+  },
+  routePickerWrap: {
+    marginTop: 10,
+  },
+  routePickerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  routePickerHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#667085',
+  },
+  routePickerToggleAll: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: zendapp.colors.primary,
+  },
+  routePickerList: {
+    maxHeight: 220,
+  },
+  routeItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E4E7EC',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 6,
+  },
+  routeItemSelected: {
+    borderColor: zendapp.colors.primary,
+    backgroundColor: '#FFF5F5',
+  },
+  routeItemDisabled: {
+    opacity: 0.75,
+    backgroundColor: '#F9FAFB',
+  },
+  routeItemName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D2939',
+  },
+  routeItemEmail: {
+    fontSize: 11,
+    color: '#667085',
+    marginTop: 1,
+  },
+  routeItemPrice: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D2939',
+  },
+  routeStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  routeStatusPillText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   ruleNote: {
     flexDirection: 'row',
