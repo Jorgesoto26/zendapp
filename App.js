@@ -7,7 +7,8 @@
 
 import * as React from 'react';
 import { useEffect, useRef } from 'react';
-import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, StatusBar } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Navigation from './src/screens/Navigation';
 import { AuthProvider } from './src/context/AuthContext';
 import { I18nProvider } from './src/i18n';
@@ -109,10 +110,13 @@ function AppContent() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <I18nProvider>
-        <AppContent />
-      </I18nProvider>
-    </AuthProvider>
+    <SafeAreaProvider>
+      <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
+      <AuthProvider>
+        <I18nProvider>
+          <AppContent />
+        </I18nProvider>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 } 

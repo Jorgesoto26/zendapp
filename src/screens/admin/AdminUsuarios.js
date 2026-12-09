@@ -8,13 +8,13 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   Alert,
   BackHandler,
   Animated,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { apple } from '../../theme/appleTheme';
@@ -42,6 +42,8 @@ import { useTranslation } from '../../i18n';
 
 export default function AdminUsuarios() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const fabBottom = Math.max(insets.bottom, 10) + 80;
   const { userId, signOut, isReadOnly, canCreateRoutes, refreshBillingStatus } = useAuth();
   const [hierarchyStack, setHierarchyStack] = useState([{ id: userId, name: 'Mi Equipo' }]);
   const [users, setUsers] = useState([]);
@@ -229,7 +231,7 @@ export default function AdminUsuarios() {
   const inactivosCount = users.filter((u) => u.activo === false).length;
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -317,7 +319,7 @@ export default function AdminUsuarios() {
               onNavigateHierarchy={handleNavigateHierarchy}
             />
           )}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { paddingBottom: fabBottom + 70 }]}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={zendapp.colors.primary} />}
           ListEmptyComponent={
@@ -368,7 +370,7 @@ export default function AdminUsuarios() {
 
       {/* FAB Flotante para crear nuevo usuario con máxima visibilidad */}
       <TouchableOpacity
-        style={styles.fab}
+        style={[styles.fab, { bottom: fabBottom }]}
         onPress={handleCreate}
         activeOpacity={0.85}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

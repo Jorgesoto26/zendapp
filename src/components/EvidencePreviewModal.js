@@ -8,9 +8,9 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
-  SafeAreaView,
   Dimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { apple } from '../theme/appleTheme';
 import { getSignedEvidenceUrl } from '../services/multimediaService';

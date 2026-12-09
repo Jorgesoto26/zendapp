@@ -6,13 +6,13 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  SafeAreaView,
   ScrollView,
   ActivityIndicator,
   Share as RNShare,
   Platform,
   Image,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { apple } from '../theme/appleTheme';

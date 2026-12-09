@@ -1,6 +1,7 @@
 import AppBackground from '../../components/AppBackground';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, FlatList, TextInput, ActivityIndicator, TouchableOpacity, Animated, BackHandler, Alert, RefreshControl, Dimensions, Platform, Image } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TextInput, ActivityIndicator, TouchableOpacity, Animated, BackHandler, Alert, RefreshControl, Dimensions, Platform, Image } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useNavigationState } from '@react-navigation/native';
 import Modal from 'react-native-modal';
 import Icon from 'react-native-vector-icons/FontAwesome';
@@ -236,6 +237,8 @@ const calculateStats = async (clients) => {
 
 export default function Payments() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const fabBottom = Math.max(insets.bottom, 10) + 80;
   const { signOut, profile } = useAuth();
   const { t } = useTranslation();
   const userCurrency = profile?.currency_code || 'COP';
@@ -431,7 +434,7 @@ export default function Payments() {
   );
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header integrado estilo compacto con Visitas y Recaudo al lado derecho */}
       <View style={styles.header}>
@@ -539,7 +542,7 @@ export default function Payments() {
         <Animated.View style={[{ flex: 1 }, swipeAnimStyle]} {...swipeHandlers}>
           <FlatList
             style={{ flex: 1 }}
-            contentContainerStyle={{ paddingBottom: 16, paddingTop: 6 }}
+            contentContainerStyle={{ paddingBottom: fabBottom + 70, paddingTop: 6 }}
             data={filteredClients}
             extraData={clients}
             keyExtractor={i => i.id.toString()}
@@ -624,7 +627,7 @@ export default function Payments() {
 
       {!showPending && filteredClients.some((c) => Number(c.saldo) > 0) && (
         <TouchableOpacity
-          style={styles.fab}
+          style={[styles.fab, { bottom: fabBottom }]}
           onPress={() => setReorderModalVisible(true)}
           activeOpacity={0.85}
         >
@@ -747,7 +750,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 6 },
-      android: { elevation: 6 },
+      android: { elevation: 0 },
     }),
   },
 });

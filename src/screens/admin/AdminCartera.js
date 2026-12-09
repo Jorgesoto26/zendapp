@@ -7,7 +7,6 @@ import {
   FlatList,
   TextInput,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   TouchableOpacity,
@@ -15,6 +14,7 @@ import {
   BackHandler,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
@@ -130,7 +130,7 @@ export default function AdminCartera() {
   };
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
+    paddingBottom: 120,
   },
   centerContainer: {
     flex: 1,

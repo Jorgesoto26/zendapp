@@ -8,9 +8,9 @@ import {
   TouchableOpacity,
   FlatList,
   TextInput,
-  SafeAreaView,
   ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { apple } from '../theme/appleTheme';
 import { getDbConnection, getData } from '../database/db';
@@ -56,7 +56,7 @@ export default function ConceptPickerModal({
             `SELECT id, COALESCE(nombre, valor) AS nombre, tipo_movimiento, activo
              FROM concepts
              WHERE (tipo_movimiento = ? OR tipo = ?) AND (activo = 1 OR activo IS NULL OR activo = 'true')
-             ORDER BY COALESCE(orden, id) ASC`,
+             ORDER BY COALESCE(nombre, valor) COLLATE NOCASE ASC`,
             [tipoMovimiento, tipoMovimiento]
           );
         } catch (eSqlite) {
@@ -71,7 +71,7 @@ export default function ConceptPickerModal({
               .from('concepts')
               .select('id, tipo, valor, nombre, tipo_movimiento, activo, orden')
               .or(`tipo_movimiento.eq.${tipoMovimiento},tipo.eq.${tipoMovimiento}`)
-              .order('orden', { ascending: true });
+              .order('nombre', { ascending: true });
 
             if (!remErr && remoteConcepts && remoteConcepts.length > 0) {
               rows = remoteConcepts.map(c => ({
@@ -97,7 +97,10 @@ export default function ConceptPickerModal({
           }
         }
 
-        setConcepts(rows || []);
+        const sortedRows = (rows || []).sort((a, b) =>
+          (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' })
+        );
+        setConcepts(sortedRows);
       } catch (err) {
         console.log('Error cargando conceptos parametrizados:', err);
         setConcepts([]);

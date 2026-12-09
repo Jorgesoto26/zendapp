@@ -83,3 +83,8 @@ yarn-error.log
 .env.local
 .env.production
 !.env.example
+
+# Firebase
+google-services.json
+**/google-services.json
+google-service.json

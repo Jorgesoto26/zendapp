@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { View, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, Platform, Keyboard } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -69,6 +70,130 @@ const routeComponents = {
   AdminReportes: AdminReportes,
 };
 
+function FloatingTabBar({ state, descriptors, navigation }) {
+  const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = React.useState(false);
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  if (keyboardVisible) return null;
+
+  const floatingBottom = Math.max(insets.bottom, 10) + 6;
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        paddingHorizontal: 16,
+        paddingBottom: floatingBottom,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          height: 62,
+          paddingHorizontal: 6,
+          borderRadius: 31,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1.5,
+          borderColor: '#E2E8F0',
+          overflow: 'hidden',
+          ...Platform.select({
+            ios: {
+              shadowColor: '#101828',
+              shadowOffset: { width: 0, height: 6 },
+              shadowOpacity: 0.12,
+              shadowRadius: 14,
+            },
+            android: {
+              elevation: 0,
+            },
+            default: {
+              elevation: 0,
+            },
+          }),
+        }}
+      >
+        {state.routes.map((route, index) => {
+          const { options } = descriptors[route.key];
+          const label =
+            options.tabBarLabel !== undefined
+              ? options.tabBarLabel
+              : options.title !== undefined
+              ? options.title
+              : route.name;
+          const isFocused = state.index === index;
+          const color = isFocused ? zendapp.colors.primary : '#98A2B3';
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name, route.params);
+            }
+          };
+
+          const onLongPress = () => {
+            navigation.emit({
+              type: 'tabLongPress',
+              target: route.key,
+            });
+          };
+
+          return (
+            <TouchableOpacity
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityLabel={options.tabBarAccessibilityLabel}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              activeOpacity={0.75}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: '100%',
+                borderRadius: 22,
+              }}
+            >
+              {options.tabBarIcon ? options.tabBarIcon({ focused: isFocused, color, size: 20 }) : null}
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: '700',
+                  letterSpacing: 0.1,
+                  marginTop: 1,
+                  color,
+                }}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function MainTabs() {
   const { rol } = useAuth();
   const { t } = useTranslation();
@@ -102,29 +227,8 @@ function MainTabs() {
 
   return (
     <Tab.Navigator
+      tabBar={(props) => <FloatingTabBar {...props} />}
       screenOptions={{
-        tabBarStyle: {
-          backgroundColor: 'rgba(255, 255, 255, 0.92)',
-          borderTopWidth: 1,
-          borderTopColor: 'rgba(234, 236, 240, 0.8)',
-          height: Platform.OS === 'ios' ? 70 : 64,
-          paddingTop: 6,
-          paddingBottom: Platform.OS === 'ios' ? 14 : 8,
-          elevation: 0,
-          shadowColor: '#101828',
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 6,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '700',
-          letterSpacing: 0.2,
-          marginTop: 2,
-        },
-        tabBarActiveTintColor: zendapp.colors.primary,
-        tabBarInactiveTintColor: '#98A2B3',
-        tabBarItemStyle: { justifyContent: 'center', alignItems: 'center' },
         headerShown: false,
       }}
     >
@@ -134,9 +238,9 @@ function MainTabs() {
           name={item.route}
           component={routeComponents[item.route]}
           options={{
-            tabBarIcon: ({ color, focused }) => (
-              <View style={{ alignItems: 'center', justifyContent: 'center', width: 36, height: 28 }}>
-                <Icon name={item.icon} size={21} color={color} />
+            tabBarIcon: ({ color }) => (
+              <View style={{ alignItems: 'center', justifyContent: 'center', width: 34, height: 24 }}>
+                <Icon name={item.icon} size={20} color={color} />
               </View>
             ),
             tabBarLabel: getTabTitle(item),

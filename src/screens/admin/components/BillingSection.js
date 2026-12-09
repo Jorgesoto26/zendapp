@@ -312,7 +312,7 @@ export default function BillingSection({ onRefreshGlobal }) {
             <View style={styles.iconCircle}>
               <Icon name="credit-card" size={15} color={zendapp.colors.primary} />
             </View>
-            <View>
+            <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.cardTitle}>{t('billing.monthly_billing')}</Text>
               <Text style={styles.cardSubtitle}>
                 {factura
@@ -353,7 +353,7 @@ export default function BillingSection({ onRefreshGlobal }) {
 
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>{t('billing.price_per_route')}</Text>
-            <View style={{ alignItems: 'flex-end' }}>
+            <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
               <Text style={styles.breakdownVal}>{FormatMoneyDecimales(precioUnitario, 'COP')}</Text>
               {convertedUnitPrice !== null && (
                 <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669', marginTop: 2 }}>
@@ -369,7 +369,7 @@ export default function BillingSection({ onRefreshGlobal }) {
             <Text style={styles.totalLabel}>
               {factura ? t('billing.total_to_pay') : t('billing.estimated_total_next_cycle')}
             </Text>
-            <View style={{ alignItems: 'flex-end' }}>
+            <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
               <Text style={styles.totalVal}>{FormatMoneyDecimales(totalPagar, 'COP')}</Text>
               {convertedTotal !== null && (
                 <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669', marginTop: 2 }}>
@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: 16,
     paddingTop: 10,
-    paddingBottom: 30,
+    paddingBottom: 120,
   },
   centerContainer: {
     padding: 30,
@@ -828,10 +828,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   breakdownLabel: {
     fontSize: 13,
     color: '#475467',
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
   },
   breakdownVal: {
     fontSize: 13,
@@ -847,14 +851,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   totalLabel: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: '#1D2939',
+    flex: 1,
+    flexShrink: 1,
+    marginRight: 8,
   },
   totalVal: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: zendapp.colors.primary,
   },

@@ -12,10 +12,10 @@ import {
   TextInput,
   Alert,
   RefreshControl,
-  SafeAreaView,
   Share,
   Animated,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import RNShare from 'react-native-share';
 import RNFS from 'react-native-fs';
 import Icon from 'react-native-vector-icons/FontAwesome';
@@ -381,7 +381,7 @@ export default function CajaScreen() {
 
   if (loading && !caja && movimientos.length === 0 && historial.length === 0) {
     return (
-      <SafeAreaView style={styles.root}>
+      <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
         <View style={styles.header}>
           <Text style={styles.headerTitle}>{t('caja.title')}</Text>
@@ -398,7 +398,7 @@ export default function CajaScreen() {
   const hasMoreThan5 = totalMovsCount > 5;
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       <View style={styles.header}>
         <Text style={styles.headerTitle}>{t('caja.title')}</Text>
@@ -548,7 +548,7 @@ export default function CajaScreen() {
                   </TouchableOpacity>
                 ) : null
               }
-              contentContainerStyle={{ paddingBottom: 20 }}
+              contentContainerStyle={{ paddingBottom: 120 }}
             />
           </>
         )
@@ -573,7 +573,7 @@ export default function CajaScreen() {
             </View>
           )}
           ListEmptyComponent={<Text style={styles.emptySub}>Sin historial</Text>}
-          contentContainerStyle={{ padding: 16, paddingTop: 8 }}
+          contentContainerStyle={{ padding: 16, paddingTop: 8, paddingBottom: 120 }}
         />
       )}
       </Animated.View>

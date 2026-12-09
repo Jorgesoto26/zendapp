@@ -8,13 +8,13 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   Alert,
   Platform,
   Animated,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
@@ -174,7 +174,7 @@ export default function AdminMorosos() {
   const totalCastigado = castigados.reduce((acc, curr) => acc + (parseFloat(curr.saldo) || 0), 0);
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -551,7 +551,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
+    paddingBottom: 120,
   },
   card: {
     backgroundColor: 'rgba(255, 255, 255, 0.88)',

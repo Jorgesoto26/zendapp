@@ -10,12 +10,12 @@ import {
   FlatList,
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   Modal,
   ScrollView,
   RefreshControl,
   Platform,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { getCajaActual } from '../../services/cajaService';
@@ -50,6 +50,8 @@ import SaleAuthModal from '../createClient/components/SaleAuthModal';
 
 export default function MovementsScreen() {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const fabBottom = Math.max(insets.bottom, 10) + 80;
   const { profile, userId, isReadOnly } = useAuth();
   const { t } = useTranslation();
   const userCurrency = profile?.currency_code || 'COP';
@@ -652,7 +654,7 @@ export default function MovementsScreen() {
 
   if (loading && items.length === 0) {
     return (
-      <SafeAreaView style={styles.root}>
+      <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
         <AppBackground />
         <View style={styles.header}>
           <Text style={styles.headerTitle}>{t('movements.title')}</Text>
@@ -682,7 +684,7 @@ export default function MovementsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -774,12 +776,12 @@ export default function MovementsScreen() {
             <Text style={styles.emptySub}>No se encontraron registros para este filtro.</Text>
           </View>
         }
-        contentContainerStyle={{ paddingBottom: 90 }}
+        contentContainerStyle={{ paddingBottom: fabBottom + 70 }}
       />
 
       {/* FAB para registrar nuevo movimiento manual */}
       <TouchableOpacity
-        style={[styles.fab, !caja && { backgroundColor: apple.colors.tertiaryLabel }]}
+        style={[styles.fab, { bottom: fabBottom }, !caja && { backgroundColor: apple.colors.tertiaryLabel }]}
         onPress={() => {
           if (isReadOnly) {
             return appAlert('Modo Solo Lectura', 'No es posible registrar nuevos movimientos en modo solo lectura por pago de suscripción pendiente.');

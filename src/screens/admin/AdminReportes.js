@@ -7,7 +7,6 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   Share,
@@ -15,6 +14,7 @@ import {
   Platform,
   Animated,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
 import { appAlert } from '../../components/AppAlert';
@@ -116,7 +116,7 @@ Generado el: ${new Date().toLocaleString('es-CO')}
   const totalGastos = data.reduce((acc, curr) => acc + (parseFloat(curr.total_gastos) || 0), 0);
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -130,7 +130,7 @@ Generado el: ${new Date().toLocaleString('es-CO')}
       </View>
 
       {/* Selector de Tipo */}
-        <View style={{ marginHorizontal: 16, marginVertical: 6 }}>
+        <View style={{ marginHorizontal: 12, marginVertical: 6 }}>
           <AnimatedSegmentedControl
             options={[
               { key: 'consolidado', label: t('reports.tab_consolidated') },
@@ -140,6 +140,7 @@ Generado el: ${new Date().toLocaleString('es-CO')}
             ]}
             selectedKey={tipo}
             onChange={(key) => setTipo(key)}
+            tabStyle={{ paddingHorizontal: 4 }}
           />
         </View>
 
@@ -400,7 +401,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
+    paddingBottom: 120,
   },
   card: {
     backgroundColor: 'rgba(255, 255, 255, 0.88)',

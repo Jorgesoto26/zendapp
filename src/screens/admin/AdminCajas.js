@@ -7,7 +7,6 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   TextInput,
@@ -16,6 +15,7 @@ import {
   ScrollView,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/FontAwesome';
 import { zendapp } from '../../theme/zendappTheme';
@@ -41,13 +41,13 @@ import BillingAlertBanner from '../../components/BillingAlertBanner';
 import { useTranslation } from '../../i18n';
 
 const getTodayIso = () => {
-  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  return new Date().toLocaleDateString('en-CA', { timeZone: getDeviceTimezone() });
 };
 
 const getYesterdayIso = () => {
   const d = new Date();
   d.setDate(d.getDate() - 1);
-  return d.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  return d.toLocaleDateString('en-CA', { timeZone: getDeviceTimezone() });
 };
 
 const formatReadableDateTime = (isoStr) => {
@@ -344,7 +344,7 @@ export default function AdminCajas() {
   }, [calYear, calMonth]);
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
       <AppBackground />
       {/* Header */}
       <View style={styles.header}>
@@ -741,7 +741,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 24,
+    paddingBottom: 120,
   },
   centerContainer: {
     flex: 1,

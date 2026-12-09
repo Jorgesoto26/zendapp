@@ -225,7 +225,7 @@ export default function OfflineTokenModal({ visible, onClose, caja }) {
                 style={{ marginRight: 6 }}
               />
               <Text style={[styles.modeTabText, mode === 'manual' && styles.modeTabTextActive]}>
-                Manual (Llamada)
+                Manual
               </Text>
             </TouchableOpacity>
           </View>

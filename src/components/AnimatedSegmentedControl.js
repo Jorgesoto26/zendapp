@@ -121,7 +121,11 @@ export default function AnimatedSegmentedControl({
             key={opt.key}
             activeOpacity={0.7}
             onPress={() => handleSelect(opt.key)}
-            style={[styles.tab, tabStyle]}
+            style={[
+              styles.tab,
+              count >= 4 && { paddingHorizontal: 4 },
+              tabStyle,
+            ]}
           >
             {opt.icon ? (
               <Icon
@@ -135,11 +139,14 @@ export default function AnimatedSegmentedControl({
             <Text
               style={[
                 styles.tabText,
+                count >= 4 && { fontSize: 12 },
                 textStyle,
                 isActive && styles.tabTextActive,
                 isActive && activeTextStyle,
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
             >
               {opt.label}
             </Text>
